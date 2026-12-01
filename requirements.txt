@@ -1,0 +1,39 @@
+# Core web/API
+fastapi>=0.115.0
+uvicorn[standard]>=0.30.6
+pydantic>=2.9.2
+python-multipart>=0.0.9
+python-dotenv>=1.0.1
+requests>=2.32.3
+SQLAlchemy>=2.0.35
+
+# Data, Excel, PDF
+pandas>=2.2.3
+openpyxl>=3.1.5
+reportlab>=4.2.5
+python-dateutil>=2.9.0
+dateparser>=1.2.0
+
+# Authentication
+python-jose[cryptography]>=3.3.0
+passlib[bcrypt]>=1.7.4
+bcrypt>=4.2.0
+
+# Chatbot, RAG, and meeting transcription
+langgraph>=0.2.0
+langchain-core>=0.3.0
+langchain-ollama>=0.2.0
+langchain-chroma>=0.1.4
+langchain-huggingface>=0.1.0
+langchain-text-splitters>=0.3.0
+llama-index-core>=0.12.0
+chromadb>=0.5.0
+duckdb>=1.1.0
+sentence-transformers>=3.2.0
+faster-whisper>=1.1.0
+transformers>=4.46.0
+accelerate>=1.1.0
+
+# Email utilities
+email-validator>=2.2.0
+yagmail>=0.15.293
