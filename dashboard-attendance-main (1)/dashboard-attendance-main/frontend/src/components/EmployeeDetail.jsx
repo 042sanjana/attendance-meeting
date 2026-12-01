@@ -1,10 +1,10 @@
 import React, { useEffect, useState, useCallback } from 'react'
 import { useParams, Link } from 'react-router-dom'
-import { ArrowLeft, User, CalendarPlus, Pencil, Trash2 } from 'lucide-react'
+import { ArrowLeft, User, CalendarPlus, Pencil, Trash2, Download } from 'lucide-react'
 import StatusBadge from './StatusBadge.jsx'
 import AttendanceFormModal from './AttendanceFormModal.jsx'
 import ConfirmDialog from './ConfirmDialog.jsx'
-import { getEmployeeDetail, deleteAttendance } from '../api.js'
+import { getEmployeeDetail, deleteAttendance, downloadEmployeeReport } from '../api.js'
 import { TIMING_ORDER, TIMING_META, getTimingCategory } from '../timing.js'
 
 export default function EmployeeDetail() {
@@ -17,6 +17,11 @@ export default function EmployeeDetail() {
   const [editingRecord, setEditingRecord] = useState(null)
   const [deleteTarget, setDeleteTarget] = useState(null)
   const [deleting, setDeleting] = useState(false)
+
+  const [reportStart, setReportStart] = useState('')
+  const [reportEnd, setReportEnd] = useState('')
+  const [reporting, setReporting] = useState(false)
+  const [reportPreset, setReportPreset] = useState('all')
 
   // click-to-filter; both can be active together
   const [statusFilter, setStatusFilter] = useState(null)
@@ -81,6 +86,58 @@ export default function EmployeeDetail() {
     }
   }
 
+  const exportReport = async () => {
+    setReporting(true)
+    try {
+      const response = await downloadEmployeeReport(empId, reportStart, reportEnd)
+      const disposition = response.headers?.['content-disposition'] || ''
+      const match = disposition.match(/filename="?([^";]+)"?/i)
+      const filename = match?.[1] || `${empId}_Attendance_Report.pdf`
+      const url = window.URL.createObjectURL(new Blob([response.data], { type: 'application/pdf' }))
+      const link = document.createElement('a')
+      link.href = url
+      link.download = filename
+      document.body.appendChild(link)
+      link.click()
+      link.remove()
+      window.URL.revokeObjectURL(url)
+    } catch (err) {
+      alert(err?.response?.data?.detail || 'Failed to export employee report.')
+    } finally { setReporting(false) }
+  }
+
+  const downloadReport = exportReport
+
+  const formatDateInput = (value) => {
+    const year = value.getFullYear()
+    const month = String(value.getMonth() + 1).padStart(2, '0')
+    const day = String(value.getDate()).padStart(2, '0')
+    return `${year}-${month}-${day}`
+  }
+
+  const applyReportPreset = (preset) => {
+    setReportPreset(preset)
+    const now = new Date()
+    const year = now.getFullYear()
+    if (preset === 'monthly') {
+      setReportStart(formatDateInput(new Date(year, now.getMonth(), 1)))
+      setReportEnd(formatDateInput(new Date(year, now.getMonth() + 1, 0)))
+    } else if (preset === 'quarterly') {
+      const quarterStartMonth = Math.floor(now.getMonth() / 3) * 3
+      setReportStart(formatDateInput(new Date(year, quarterStartMonth, 1)))
+      setReportEnd(formatDateInput(new Date(year, quarterStartMonth + 3, 0)))
+    } else if (preset === 'yearly') {
+      setReportStart(formatDateInput(new Date(year, 0, 1)))
+      setReportEnd(formatDateInput(new Date(year, 11, 31)))
+    } else if (preset === 'custom') {
+      setReportStart('')
+      setReportEnd('')
+    } else {
+      setReportStart('')
+      setReportEnd('')
+    }
+  }
+
   const filtersActive = Boolean(statusFilter || timingFilter)
 
   return (
@@ -97,6 +154,18 @@ export default function EmployeeDetail() {
             <div>
               <h2>{employee.name}</h2>
               <p className="mono">{employee.emp_id}</p>
+            </div>
+            <div className="employee-report-controls">
+              <label>Period<select value={reportPreset} onChange={(e) => applyReportPreset(e.target.value)}>
+                <option value="all">All records</option>
+                <option value="monthly">This month</option>
+                <option value="quarterly">This quarter</option>
+                <option value="yearly">This year</option>
+                <option value="custom">Custom range</option>
+              </select></label>
+              <label>From<input type="date" value={reportStart} onChange={(e) => { setReportPreset('custom'); setReportStart(e.target.value) }} /></label>
+              <label>To<input type="date" value={reportEnd} onChange={(e) => { setReportPreset('custom'); setReportEnd(e.target.value) }} /></label>
+              <button className="primary-btn" disabled={reporting} onClick={exportReport}><Download size={16}/>{reporting ? 'Generating…' : 'Export Employee Report'}</button>
             </div>
           </div>
 
@@ -136,9 +205,11 @@ export default function EmployeeDetail() {
                     : `${employee.attendance.length} records`}
                 </span>
               </div>
-              <button className="primary-btn" onClick={openCreate}>
-                <CalendarPlus size={16} /> Add Attendance
-              </button>
+              <div className="employee-report-controls">
+                <button className="primary-btn" onClick={openCreate}>
+                  <CalendarPlus size={16} /> Add Attendance
+                </button>
+              </div>
             </div>
 
             {/* Check-in / check-out colour legend (click to filter) */}
@@ -234,7 +305,8 @@ export default function EmployeeDetail() {
           onConfirm={confirmDelete}
           onCancel={() => setDeleteTarget(null)}
         />
-      )}
+      )
+      }
     </div>
   )
 }

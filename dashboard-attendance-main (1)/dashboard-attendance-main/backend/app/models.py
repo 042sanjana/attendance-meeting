@@ -33,6 +33,16 @@ class Employee(Base):
 
     emp_id = Column(String(50), primary_key=True, index=True)
     name = Column(String(200), nullable=False)
+    email = Column(String(255), nullable=True)
+    phone = Column(String(50), nullable=True)
+    dob = Column(Date, nullable=True)
+    gender = Column(String(30), nullable=True)
+    department = Column(String(120), nullable=True)
+    designation = Column(String(120), nullable=True)
+    reporting_manager = Column(String(200), nullable=True)
+    location = Column(String(200), nullable=True)
+    joining_date = Column(Date, nullable=True)
+    photo_url = Column(String(500), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), onupdate=func.now())
 
@@ -77,3 +87,55 @@ class UploadLog(Base):
     updated_attendance = Column(Integer, default=0)
     error_rows = Column(Integer, default=0)
     errors_json = Column(Text, nullable=True)
+
+
+class UserProfile(Base):
+    __tablename__ = "user_profiles"
+
+    account_key = Column(String(255), primary_key=True, index=True)
+    full_name = Column(String(200), nullable=True)
+    employee_id = Column(String(50), nullable=True)
+    email = Column(String(255), nullable=True)
+    phone = Column(String(50), nullable=True)
+    dob = Column(Date, nullable=True)
+    gender = Column(String(30), nullable=True)
+    department = Column(String(120), nullable=True)
+    designation = Column(String(120), nullable=True)
+    reporting_manager = Column(String(200), nullable=True)
+    location = Column(String(200), nullable=True)
+    joining_date = Column(Date, nullable=True)
+    photo_url = Column(String(500), nullable=True)
+    notification_preferences = Column(Text, nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), onupdate=func.now())
+
+
+class ActivityNotification(Base):
+    __tablename__ = "activity_notifications"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    source_key = Column(String(255), unique=True, nullable=False, index=True)
+    account_key = Column(String(255), nullable=True, index=True)
+    title = Column(String(255), nullable=False)
+    description = Column(Text, nullable=True)
+    activity_type = Column(String(50), nullable=False)
+    owner = Column(String(200), nullable=True)
+    priority = Column(String(20), nullable=True)
+    status = Column(String(50), nullable=True)
+    due_at = Column(DateTime(timezone=True), nullable=True)
+    meeting_id = Column(String(100), nullable=True)
+    related_path = Column(String(255), nullable=True)
+    is_read = Column(Integer, default=0)
+    is_dismissed = Column(Integer, default=0)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class OutlookConnection(Base):
+    __tablename__ = "outlook_connections"
+
+    account_key = Column(String(255), primary_key=True, index=True)
+    access_token = Column(Text, nullable=True)
+    refresh_token = Column(Text, nullable=True)
+    expires_at = Column(Integer, nullable=True)
+    email = Column(String(255), nullable=True)
+    updated_at = Column(DateTime(timezone=True), onupdate=func.now(), server_default=func.now())

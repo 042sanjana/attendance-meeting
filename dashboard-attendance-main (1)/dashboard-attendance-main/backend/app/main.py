@@ -29,6 +29,7 @@ from .analytics import router as analytics_router      # <-- add this line
 from . import models, schemas
 from .database import engine, get_db
 from .excel_processor import process_excel_file
+from .enhancements import router as enhancements_router, ensure_enhancement_schema
 
 
 # ============================================================
@@ -45,6 +46,7 @@ app.include_router(odc_router)
 app.include_router(organization_hierarchy_router)
 
 app.include_router(chatbot_router)
+app.include_router(enhancements_router)
 
 # ============================================================
 # DATABASE STARTUP
@@ -72,6 +74,8 @@ def on_startup():
         models.Base.metadata.drop_all(bind=engine)
 
     models.Base.metadata.create_all(bind=engine)
+
+    ensure_enhancement_schema()  # Run the backward-compatible schema migration
 
 
 # ============================================================
@@ -671,6 +675,16 @@ def get_employee_detail(
     return schemas.EmployeeDetail(
         emp_id=emp.emp_id,
         name=emp.name,
+        email=emp.email,
+        phone=emp.phone,
+        dob=emp.dob,
+        gender=emp.gender,
+        department=emp.department,
+        designation=emp.designation,
+        reporting_manager=emp.reporting_manager,
+        location=emp.location,
+        joining_date=emp.joining_date,
+        photo_url=emp.photo_url,
         attendance=[
             schemas.AttendanceOut.model_validate(record)
             for record in emp.attendance_records
@@ -764,6 +778,13 @@ def update_employee(
         )
 
     employee.name = name
+
+    profile_fields = ("email", "phone", "dob", "gender", "department", "designation",
+                      "reporting_manager", "location", "joining_date", "photo_url")
+    for field in profile_fields:
+        value = getattr(payload, field, None)
+        if value is not None:
+            setattr(employee, field, value)
 
     try:
         db.commit()

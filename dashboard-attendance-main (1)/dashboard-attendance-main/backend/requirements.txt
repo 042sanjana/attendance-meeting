@@ -31,3 +31,5 @@ faster-whisper
 dateparser
 python-dotenv
 langchain-text-splitters
+reportlab>=4.2.5
+requests>=2.32.3

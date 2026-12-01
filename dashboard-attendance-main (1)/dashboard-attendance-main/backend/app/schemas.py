@@ -24,6 +24,16 @@ class EmployeeOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     emp_id: str
     name: str
+    email: Optional[str] = None
+    phone: Optional[str] = None
+    dob: Optional[DateType] = None
+    gender: Optional[str] = None
+    department: Optional[str] = None
+    designation: Optional[str] = None
+    reporting_manager: Optional[str] = None
+    location: Optional[str] = None
+    joining_date: Optional[DateType] = None
+    photo_url: Optional[str] = None
 
 
 class EmployeeWithStats(EmployeeOut):
@@ -60,6 +70,16 @@ class EmployeeCreate(BaseModel):
 
 class EmployeeUpdate(BaseModel):
     name: str
+    email: Optional[str] = None
+    phone: Optional[str] = None
+    dob: Optional[DateType] = None
+    gender: Optional[str] = None
+    department: Optional[str] = None
+    designation: Optional[str] = None
+    reporting_manager: Optional[str] = None
+    location: Optional[str] = None
+    joining_date: Optional[DateType] = None
+    photo_url: Optional[str] = None
 
 
 class AttendanceCreate(BaseModel):
@@ -110,4 +130,37 @@ class ChartPoint(BaseModel):
     optional_holiday: int
     earned_leave: int
     Compensatory_leave: int
-    
+
+
+class UserProfileOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    account_key: str
+    full_name: Optional[str] = None
+    employee_id: Optional[str] = None
+    email: Optional[str] = None
+    phone: Optional[str] = None
+    dob: Optional[DateType] = None
+    gender: Optional[str] = None
+    department: Optional[str] = None
+    designation: Optional[str] = None
+    reporting_manager: Optional[str] = None
+    location: Optional[str] = None
+    joining_date: Optional[DateType] = None
+    photo_url: Optional[str] = None
+    notification_preferences: Optional[dict] = None
+
+
+class UserProfileUpdate(BaseModel):
+    full_name: Optional[str] = None
+    employee_id: Optional[str] = None
+    email: Optional[str] = None
+    phone: Optional[str] = None
+    dob: Optional[DateType] = None
+    gender: Optional[str] = None
+    department: Optional[str] = None
+    designation: Optional[str] = None
+    reporting_manager: Optional[str] = None
+    location: Optional[str] = None
+    joining_date: Optional[DateType] = None
+    photo_url: Optional[str] = None
+    notification_preferences: Optional[dict] = None

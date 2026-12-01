@@ -1,10 +1,10 @@
 import React, { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Search, ChevronRight, UserPlus, Pencil, Trash2 } from 'lucide-react'
+import { Search, ChevronRight, UserPlus, Pencil, Trash2, Download } from 'lucide-react'
 import StatusBadge from './StatusBadge.jsx'
 import EmployeeFormModal from './EmployeeFormModal.jsx'
 import ConfirmDialog from './ConfirmDialog.jsx'
-import { deleteEmployee } from '../api.js'
+import { deleteEmployee, downloadEmployeeReport } from '../api.js'
 
 export default function EmployeeTable({
   employees,
@@ -36,6 +36,35 @@ export default function EmployeeTable({
       alert(err?.response?.data?.detail || 'Failed to delete employee.')
     } finally {
       setDeleting(false)
+    }
+  }
+
+  const handleDownload = async (empId, e) => {
+    e.stopPropagation()
+    try {
+      await downloadEmployeeReport(empId)
+    } catch (err) {
+      alert(err?.response?.data?.detail || 'Failed to download report.')
+    }
+  }
+
+  const exportEmployeePdf = async (emp, event) => {
+    event.stopPropagation()
+    try {
+      const response = await downloadEmployeeReport(emp.emp_id)
+      const disposition = response.headers?.['content-disposition'] || ''
+      const match = disposition.match(/filename="?([^";]+)"?/i)
+      const filename = match?.[1] || `${emp.name.replace(/[^A-Za-z0-9_-]+/g, '_')}_Attendance_Report.pdf`
+      const url = window.URL.createObjectURL(new Blob([response.data], { type: 'application/pdf' }))
+      const link = document.createElement('a')
+      link.href = url
+      link.download = filename
+      document.body.appendChild(link)
+      link.click()
+      link.remove()
+      window.URL.revokeObjectURL(url)
+    } catch (err) {
+      alert(err?.response?.data?.detail || 'Failed to download employee report.')
     }
   }
 
@@ -113,6 +142,12 @@ export default function EmployeeTable({
                     </button>
                     <button className="icon-btn sm danger" title="Delete" onClick={(e) => askDelete(emp, e)}>
                       <Trash2 size={14} />
+                    </button>
+                    <button className="icon-btn sm" title="Download Report" onClick={(e) => handleDownload(emp.emp_id, e)}>
+                      <Download size={14} />
+                    </button>
+                    <button className="icon-btn sm" title="Export PDF Report" onClick={(e) => exportEmployeePdf(emp, e)}>
+                      <Download size={14} />
                     </button>
                     <ChevronRight size={16} className="row-arrow" />
                   </td>

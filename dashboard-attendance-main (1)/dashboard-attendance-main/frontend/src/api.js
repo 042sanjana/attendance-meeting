@@ -123,4 +123,27 @@ export const getWorkingHours = (params = {}) => {
   return api.get('/analytics/working-hours', { params })
 }
 
+// ============================================================
+// Settings, Activity, and Outlook
+// ============================================================
+export const getProfile = (accountKey = 'default') => api.get('/profile', { params: { account_key: accountKey } })
+export const updateProfile = (accountKey, data) => api.put('/profile', data, { params: { account_key: accountKey } })
+export const getNotifications = (accountKey = 'default') => api.get('/notifications', { params: { account_key: accountKey } })
+export const syncNotifications = (accountKey = 'default') => api.post('/notifications/sync', null, { params: { account_key: accountKey } })
+export const markNotificationRead = (id) => api.post(`/notifications/${id}/read`)
+export const markAllNotificationsRead = (accountKey = 'default') => api.post('/notifications/read-all', null, { params: { account_key: accountKey } })
+export const dismissNotification = (id) => api.post(`/notifications/${id}/dismiss`)
+export const getOutlookStatus = (accountKey = 'default') => api.get('/outlook/status', { params: { account_key: accountKey } })
+export const startOutlookConnect = (accountKey = 'default') => api.get('/outlook/connect', { params: { account_key: accountKey } })
+export const getOutlookEvents = (start, end, accountKey = 'default') => api.get('/outlook/events', { params: { start, end, account_key: accountKey } })
+export const disconnectOutlook = (accountKey = 'default') => api.post('/outlook/disconnect', null, { params: { account_key: accountKey } })
+export const createOutlookEvent = (accountKey, data) => api.post('/outlook/create-event', data, { params: { account_key: accountKey } })
+
+export const downloadEmployeeReport = (empId, startDate, endDate) => {
+  const params = {}
+  if (startDate) params.start_date = startDate
+  if (endDate) params.end_date = endDate
+  return api.get(`/employees/${encodeURIComponent(empId)}/report/pdf`, { params, responseType: 'blob' })
+}
+
 export default api

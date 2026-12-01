@@ -1,10 +1,27 @@
-import React from 'react'
+import React, { useEffect, useState } from 'react'
 import { NavLink } from 'react-router-dom'
-import { LayoutDashboard, Users, UploadCloud, BarChart3, Building2, ClipboardList, Mic, History, CheckSquare, CalendarRange, LogIn, UserPlus, LogOut, UserCircle2, GitBranch } from 'lucide-react'
+import { LayoutDashboard, Users, UploadCloud, BarChart3, Building2, ClipboardList, Mic, History, CheckSquare, CalendarRange, LogIn, UserPlus, LogOut, UserCircle2, GitBranch, Settings, Bell } from 'lucide-react'
 import ResetDataButton from './ResetDataButton.jsx'
+import { getNotifications, syncNotifications } from '../api.js'
 
 export default function Sidebar({ onUploadClick, onReset, meetingUser = {}, onMeetingLogout }) {
   const isLoggedIn = Boolean(meetingUser?.id || meetingUser?.email)
+  const [unread, setUnread] = useState(0)
+  const accountKey = meetingUser?.email || meetingUser?.id?.toString() || 'default'
+
+  useEffect(() => {
+    let active = true
+    const load = async () => {
+      try {
+        await syncNotifications(accountKey)
+        const { data } = await getNotifications(accountKey)
+        if (active) setUnread(data.unread_count || 0)
+      } catch (error) { /* unread badge remains available */ }
+    }
+    load()
+    const timer = setInterval(load, 60000)
+    return () => { active = false; clearInterval(timer) }
+  }, [accountKey])
 
   return (
     <aside className="sidebar">
@@ -65,6 +82,10 @@ export default function Sidebar({ onUploadClick, onReset, meetingUser = {}, onMe
           <span>Upload Excel</span>
         </button>
         <ResetDataButton onReset={onReset} className="nav-item nav-reset" />
+
+        <div className="sidebar-section-label">Settings</div>
+        <NavLink to="/activity" className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}><Bell size={18} /><span>Activity Center</span>{unread > 0 && <span className="nav-badge">{unread}</span>}</NavLink>
+        <NavLink to="/settings" className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}><Settings size={18} /><span>Settings</span></NavLink>
       </nav>
 
       <div className="sidebar-footer">

@@ -14,7 +14,10 @@ import MeetingDetailsPage from './pages/MeetingDetailsPage.jsx'
 import MeetingLoginPage from './pages/MeetingLoginPage.jsx'
 import MeetingRegisterPage from './pages/MeetingRegisterPage.jsx'
 import OrganizationHierarchyPage from './pages/OrganizationHierarchyPage.jsx'
+import SettingsPage from './pages/SettingsPage.jsx'
+import ActivityCenterPage from './pages/ActivityCenterPage.jsx'
 import { getCurrentMeetingUser, isMeetingAuthenticated, clearMeetingAuth } from './meetingApi.js'
+import { getNotifications, syncNotifications, markNotificationRead, dismissNotification } from './api.js'
 import ChatbotWidget from './components/ChatbotWidget.jsx'  
 
 function ProtectedMeetingRoute({ children }) {
@@ -25,6 +28,8 @@ export default function App() {
   const [uploadOpen, setUploadOpen] = useState(false)
   const [refreshKey, setRefreshKey] = useState(0)
   const [meetingUser, setMeetingUser] = useState(() => getCurrentMeetingUser())
+  const [notifications, setNotifications] = useState([])
+  const [popup, setPopup] = useState(null)
   const navigate = useNavigate()
 
   useEffect(() => {
@@ -32,6 +37,35 @@ export default function App() {
     window.addEventListener('meetingAuthChanged', handleMeetingAuthChanged)
     return () => window.removeEventListener('meetingAuthChanged', handleMeetingAuthChanged)
   }, [])
+
+  useEffect(() => {
+    const fetchNotifications = async () => {
+      const data = await getNotifications()
+      setNotifications(data)
+    }
+
+    fetchNotifications()
+    const intervalId = setInterval(fetchNotifications, 30000) // Poll every 30 seconds
+    return () => clearInterval(intervalId)
+  }, [])
+
+  useEffect(() => {
+    const accountKey = meetingUser?.email || meetingUser?.id?.toString() || 'default'
+    let active = true
+    const poll = async () => {
+      try {
+        await syncNotifications(accountKey)
+        const { data } = await getNotifications(accountKey)
+        if (!active) return
+        const highPriority = (data.items || []).find((item) => !item.is_read && item.priority?.toLowerCase() === 'high')
+        const firstUnread = (data.items || []).find((item) => !item.is_read)
+        setPopup(highPriority || firstUnread || null)
+      } catch (error) { /* popup polling is optional */ }
+    }
+    poll()
+    const timer = setInterval(poll, 60000)
+    return () => { active = false; clearInterval(timer) }
+  }, [meetingUser])
 
   const triggerRefresh = useCallback(() => setRefreshKey((k) => k + 1), [])
 
@@ -71,6 +105,9 @@ export default function App() {
             <Route path="/meeting-tasks" element={<ProtectedMeetingRoute><MeetingTasksPage /></ProtectedMeetingRoute>} />
             <Route path="/meeting-calendar" element={<ProtectedMeetingRoute><MeetingCalendarPage /></ProtectedMeetingRoute>} />
             <Route path="/meeting/:id" element={<ProtectedMeetingRoute><MeetingDetailsPage /></ProtectedMeetingRoute>} />
+
+            <Route path="/activity" element={<ActivityCenterPage />} />
+            <Route path="/settings" element={<SettingsPage />} />
           </Routes>
         </div>
       </div>
@@ -81,6 +118,22 @@ export default function App() {
             triggerRefresh()
           }}
         />
+      )}
+      {popup && (
+        <div className="activity-popup" role="alert">
+          <div className="activity-popup-main" onClick={async () => {
+            await markNotificationRead(popup.id)
+            if (popup.related_path) navigate(popup.related_path)
+            setPopup(null)
+          }}>
+            <strong>{popup.title}</strong>
+            <span>{popup.description}</span>
+            {popup.owner && <span>Assigned to: {popup.owner}</span>}
+            {popup.due_at && <span>Due: {new Date(popup.due_at).toLocaleString()}</span>}
+            {popup.priority && <span>Priority: {popup.priority}</span>}
+          </div>
+          <button className="icon-btn sm" title="Dismiss" onClick={async () => { await dismissNotification(popup.id); setPopup(null) }}>×</button>
+        </div>
       )}
       <ChatbotWidget />
     </div>
