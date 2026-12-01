@@ -146,46 +146,77 @@ def list_notifications(account_key: str = Query("default"), unread_only: bool = 
 def sync_notifications(account_key: str = Query("default"), db: Session = Depends(get_db)):
     meeting_db = os.environ.get("MEETING_DB_PATH")
     if not meeting_db:
-        meeting_db = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "meeting-backend", "meeting.db"))
+        meeting_db = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "meeting-backend", "meeting.db"))
     if not os.path.exists(meeting_db):
         return {"synced": 0, "unread_count": len(list_notifications(account_key, False, db)["items"])}
 
     created = 0
+    now = datetime.now()
     conn = sqlite3.connect(meeting_db)
     conn.row_factory = sqlite3.Row
     try:
-        for table in ("tasks",):
+        user_id = None
+        if account_key and account_key != "default":
             try:
-                rows = conn.execute("SELECT t.*, m.file_name AS meeting_name FROM tasks t LEFT JOIN meetings m ON m.id=t.meeting_id").fetchall()
-            except sqlite3.Error:
-                rows = []
-            for row in rows:
-                task_id = row["id"]
-                key = f"meeting-task-{task_id}"
-                if db.query(models.ActivityNotification).filter(models.ActivityNotification.source_key == key).first():
-                    continue
-                due = None
-                due_text = row["deadline_date"]
-                if due_text:
-                    try:
-                        due = datetime.fromisoformat(due_text.replace("Z", "+00:00"))
-                    except Exception:
-                        try:
-                            due = datetime.combine(date.fromisoformat(str(due_text)[:10]), time.min)
-                        except Exception:
-                            due = None
-                now = datetime.now(due.tzinfo) if due and due.tzinfo else datetime.now()
-                overdue = bool(due and due < now and (row["status"] or "Pending") != "Completed")
-                title = "Overdue task" if overdue else "Task reminder"
-                db.add(models.ActivityNotification(
-                    source_key=key, account_key=account_key, title=title,
-                    description=row["task"] or "Meeting task",
-                    activity_type="overdue_task" if overdue else "task",
-                    owner=row["owner"], priority=row["priority"], status=row["status"] or "Pending",
-                    due_at=due, meeting_id=str(row["meeting_id"] or ""),
-                    related_path="/meeting-tasks",
-                ))
-                created += 1
+                if "@" in account_key:
+                    account = conn.execute("SELECT id FROM users WHERE email = ?", (account_key.strip(),)).fetchone()
+                    user_id = account["id"] if account else None
+                else:
+                    user_id = int(account_key)
+            except (TypeError, ValueError):
+                user_id = None
+
+        if user_id is None:
+            rows = conn.execute("SELECT t.*, m.file_name AS meeting_name FROM tasks t LEFT JOIN meetings m ON m.id=t.meeting_id").fetchall()
+        else:
+            rows = conn.execute("SELECT t.*, m.file_name AS meeting_name FROM tasks t INNER JOIN meetings m ON m.id=t.meeting_id WHERE m.user_id = ?", (user_id,)).fetchall()
+
+        for row in rows:
+            task_id = row["id"]
+            key = f"meeting-task-{task_id}"
+            status = (row["status"] or "Pending").strip()
+            status_lower = status.lower()
+            if status_lower in ("completed", "complete", "done"):
+                title = "Task completed"
+                activity_type = "task_completed"
+                is_dismissed = 0
+            else:
+                due = _parse_task_deadline(row["deadline_date"])
+                overdue = bool(due and due < now)
+                title = "Overdue task" if overdue else "Pending task"
+                activity_type = "overdue_task" if overdue else "task"
+                is_dismissed = 0
+
+            due = _parse_task_deadline(row["deadline_date"])
+            existing = db.query(models.ActivityNotification).filter(models.ActivityNotification.source_key == key).first()
+            if existing:
+                existing.account_key = account_key
+                existing.title = title
+                existing.description = row["task"] or "Meeting task"
+                existing.activity_type = activity_type
+                existing.owner = row["owner"]
+                existing.priority = row["priority"]
+                existing.status = status or "Pending"
+                existing.due_at = due
+                existing.meeting_id = str(row["meeting_id"] or "")
+                existing.related_path = "/meeting-tasks"
+                existing.is_dismissed = is_dismissed
+                continue
+
+            db.add(models.ActivityNotification(
+                source_key=key,
+                account_key=account_key,
+                title=title,
+                description=row["task"] or "Meeting task",
+                activity_type=activity_type,
+                owner=row["owner"],
+                priority=row["priority"],
+                status=status or "Pending",
+                due_at=due,
+                meeting_id=str(row["meeting_id"] or ""),
+                related_path="/meeting-tasks",
+            ))
+            created += 1
 
         try:
             meetings = conn.execute("SELECT id, file_name, summary, created_at FROM meetings").fetchall()
@@ -521,3 +552,21 @@ def employee_pdf_report(emp_id: str, start_date: str | None = Query(None), end_d
     month_name = (start.strftime("%B_%Y") if start else (records[-1].date.strftime("%B_%Y") if records else "Report"))
     filename = f"{safe_name}_Attendance_Report_{month_name}.pdf"
     return StreamingResponse(buffer, media_type="application/pdf", headers={"Content-Disposition": f"attachment; filename=\"{filename}\""})
+
+
+def _parse_task_deadline(value):
+    if not value:
+        return None
+    text = str(value).strip()
+    if not text:
+        return None
+    try:
+        return datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except Exception:
+        pass
+    for fmt in ("%Y-%m-%d", "%Y/%m/%d", "%d-%m-%Y", "%d/%m/%Y", "%Y-%m-%d %H:%M", "%d-%m-%Y %H:%M"):
+        try:
+            return datetime.strptime(text, fmt)
+        except Exception:
+            continue
+    return None

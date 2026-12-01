@@ -57,9 +57,14 @@ export default function App() {
         await syncNotifications(accountKey)
         const { data } = await getNotifications(accountKey)
         if (!active) return
-        const highPriority = (data.items || []).find((item) => !item.is_read && item.priority?.toLowerCase() === 'high')
+        const taskNotifications = (data.items || []).filter((item) =>
+          item.activity_type === 'overdue_task' || item.activity_type === 'task' || item.activity_type === 'task_completed'
+        )
+        const overdue = taskNotifications.find((item) => !item.is_read && item.activity_type === 'overdue_task')
+        const pending = taskNotifications.find((item) => !item.is_read && item.activity_type === 'task')
+        const highPriority = taskNotifications.find((item) => !item.is_read && item.priority?.toLowerCase() === 'high')
         const firstUnread = (data.items || []).find((item) => !item.is_read)
-        setPopup(highPriority || firstUnread || null)
+        setPopup(overdue || pending || highPriority || firstUnread || null)
       } catch (error) { /* popup polling is optional */ }
     }
     poll()
@@ -129,7 +134,8 @@ export default function App() {
             <strong>{popup.title}</strong>
             <span>{popup.description}</span>
             {popup.owner && <span>Assigned to: {popup.owner}</span>}
-            {popup.due_at && <span>Due: {new Date(popup.due_at).toLocaleString()}</span>}
+            {popup.due_at && <span>Due: {new Date(popup.due_at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}</span>}
+            {popup.status && <span>Status: {popup.status}</span>}
             {popup.priority && <span>Priority: {popup.priority}</span>}
           </div>
           <button className="icon-btn sm" title="Dismiss" onClick={async () => { await dismissNotification(popup.id); setPopup(null) }}>×</button>

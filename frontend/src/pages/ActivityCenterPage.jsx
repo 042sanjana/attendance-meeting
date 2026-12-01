@@ -54,7 +54,11 @@ export default function ActivityCenterPage() {
             <div className="activity-content">
               <div className="activity-title-row"><h3>{item.title}</h3>{item.priority && <span className={`priority-pill ${String(item.priority).toLowerCase()}`}>{item.priority}</span>}</div>
               <p>{item.description}</p>
-              <div className="activity-meta"><span>{item.owner ? `Assigned to: ${item.owner}` : 'Workforce update'}</span><span>Status: {item.status || 'Pending'}</span>{item.due_at && <strong>Due: {new Date(item.due_at).toLocaleString()}</strong>}</div>
+              <div className="activity-meta">
+                <span>{item.owner ? `Assigned to: ${item.owner}` : 'Workforce update'}</span>
+                <span>Status: {item.status || 'Pending'}</span>
+                {item.due_at && <strong>Due: {new Date(item.due_at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}</strong>}
+              </div>
             </div>
             <button className="icon-btn sm" title="Dismiss" onClick={(event) => dismiss(event, item)}><X size={15}/></button>
           </article>
