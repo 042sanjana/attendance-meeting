@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { setMeetingAuth } from '../meetingApi.js'
+import { MEETING_API_BASE, setMeetingAuth } from '../meetingApi.js'
 
 export default function MeetingRegisterPage({ onAuthSuccess }) {
   const navigate = useNavigate()
@@ -27,7 +27,7 @@ export default function MeetingRegisterPage({ onAuthSuccess }) {
       return
     }
 
-    if (!email.endsWith('@mph.com')) {
+    if (!email.toLowerCase().endsWith('@mph.com')) {
       setError('Use corporate email (@mph.com)')
       return
     }
@@ -49,10 +49,10 @@ export default function MeetingRegisterPage({ onAuthSuccess }) {
     }
 
     try {
-      const response = await fetch('http://127.0.0.1:8001/auth/register', {
+      const response = await fetch(`${MEETING_API_BASE}/auth/register`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name, email, password }),
+        body: JSON.stringify({ name: name.trim(), email: email.trim().toLowerCase(), password }),
       })
 
       const data = await response.json()
@@ -65,7 +65,7 @@ export default function MeetingRegisterPage({ onAuthSuccess }) {
       if (onAuthSuccess) onAuthSuccess()
       navigate('/meeting-history')
     } catch (err) {
-      setError('Server error')
+      setError('Meeting server is unavailable. Start the application with start.bat.')
     }
   }
 

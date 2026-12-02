@@ -39,12 +39,14 @@ MEETING_DB = Path(__file__).resolve().parents[1] / "meeting.db"
 @router.post("/register")
 def register_user(data: RegisterRequest):
 
+    normalized_email = data.email.strip().lower()
+
     conn = sqlite3.connect(str(MEETING_DB))
     cursor = conn.cursor()
 
     cursor.execute(
-        "SELECT * FROM users WHERE email=?",
-        (data.email,)
+        "SELECT * FROM users WHERE lower(email)=?",
+        (normalized_email,)
     )
 
     existing = cursor.fetchone()
@@ -68,8 +70,8 @@ def register_user(data: RegisterRequest):
         VALUES(?,?,?)
         """,
         (
-            data.name,
-            data.email,
+            data.name.strip(),
+            normalized_email,
             data.password
         )
     )
@@ -89,8 +91,8 @@ def register_user(data: RegisterRequest):
         "access_token": token,
         "user": {
             "id": user_id,
-            "name": data.name,
-            "email": data.email
+            "name": data.name.strip(),
+            "email": normalized_email
         },
         "message": "Registration successful"
     }
@@ -103,6 +105,8 @@ def register_user(data: RegisterRequest):
 @router.post("/login")
 def login_user(data: LoginRequest):
 
+    normalized_email = data.email.strip().lower()
+
     conn = sqlite3.connect(str(MEETING_DB))
     cursor = conn.cursor()
 
@@ -113,11 +117,11 @@ def login_user(data: LoginRequest):
             name,
             email
         FROM users
-        WHERE email=?
+        WHERE lower(email)=?
         AND password=?
         """,
         (
-            data.email,
+            normalized_email,
             data.password
         )
     )

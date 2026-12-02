@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { setMeetingAuth } from '../meetingApi.js'
+import { MEETING_API_BASE, setMeetingAuth } from '../meetingApi.js'
 
 export default function MeetingLoginPage({ onAuthSuccess }) {
   const navigate = useNavigate()
@@ -15,10 +15,10 @@ export default function MeetingLoginPage({ onAuthSuccess }) {
     }
 
     try {
-      const response = await fetch('http://127.0.0.1:8001/auth/login', {
+      const response = await fetch(`${MEETING_API_BASE}/auth/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, password }),
+        body: JSON.stringify({ email: email.trim(), password }),
       })
 
       const data = await response.json()
@@ -31,7 +31,7 @@ export default function MeetingLoginPage({ onAuthSuccess }) {
       if (onAuthSuccess) onAuthSuccess()
       navigate('/meeting-history')
     } catch (err) {
-      setError('Server error')
+      setError('Meeting server is unavailable. Start the application with start.bat.')
     }
   }
 
