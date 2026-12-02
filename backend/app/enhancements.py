@@ -432,7 +432,7 @@ def employee_pdf_report(emp_id: str, start_date: str | None = Query(None), end_d
         from reportlab.lib.units import mm
         from reportlab.pdfgen import canvas
         from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
-        from reportlab.graphics.shapes import Drawing, String
+        from reportlab.graphics.shapes import Drawing, String, Rect, Circle
         from reportlab.graphics.charts.piecharts import Pie
         from reportlab.graphics.charts.barcharts import VerticalBarChart
         from io import BytesIO
@@ -498,16 +498,44 @@ def employee_pdf_report(emp_id: str, start_date: str | None = Query(None), end_d
     story.append(daily)
 
     if status_counts:
-        chart = Drawing(470, 190)
-        chart.add(String(0, 175, "Attendance Status Distribution", fontName="Helvetica-Bold", fontSize=10, fillColor=colors.HexColor("#1e2434")))
+        chart = Drawing(470, 230)
+        chart.add(String(0, 215, "Attendance Status Distribution", fontName="Helvetica-Bold", fontSize=10, fillColor=colors.HexColor("#1e2434")))
+
+        status_palette = {
+            "Present": colors.HexColor("#22c55e"),
+            "Absent": colors.HexColor("#ef4444"),
+            "WFH": colors.HexColor("#3b82f6"),
+            "Leave": colors.HexColor("#f59e0b"),
+            "Half Day": colors.HexColor("#8b5cf6"),
+            "Casual/Sick Leave": colors.HexColor("#ec4899"),
+            "Public Holiday": colors.HexColor("#06b6d4"),
+            "Weekly Holiday": colors.HexColor("#64748b"),
+        }
+        labels_with_counts = [(status, status_counts[status]) for status in sorted(status_counts) if status_counts[status] > 0]
+
+        legend_x = 8
+        legend_y = 190
+        legend_column_width = 112
+        for index, (status, count) in enumerate(labels_with_counts):
+            column = index % 4
+            row = index // 4
+            x = legend_x + (column * legend_column_width)
+            y = legend_y - (row * 15)
+            color = status_palette.get(status, colors.HexColor("#94a3b8"))
+            chart.add(Rect(x, y - 2, 9, 9, fillColor=color, strokeColor=color))
+            chart.add(String(x + 13, y, f"{status}: {count}", fontName="Helvetica", fontSize=7, fillColor=colors.HexColor("#374151")))
+
         pie = Pie()
-        pie.x = 20
-        pie.y = 25
-        pie.width = 150
-        pie.height = 150
-        pie.data = [status_counts.get(status, 0) for status in sorted(status_counts) if status_counts.get(status, 0) > 0]
-        pie.labels = [status for status in sorted(status_counts) if status_counts.get(status, 0) > 0]
-        pie.slices.strokeWidth = 0.5
+        pie.x = 35
+        pie.y = 18
+        pie.width = 145
+        pie.height = 145
+        pie.data = [count for _, count in labels_with_counts]
+        pie.labels = None
+        pie.slices.strokeWidth = 1
+        pie.slices.strokeColor = colors.white
+        for index, (status, _) in enumerate(labels_with_counts):
+            setattr(pie.slices[index], "fillColor", status_palette.get(status, colors.HexColor("#94a3b8")))
         chart.add(pie)
 
         monthly = {}
