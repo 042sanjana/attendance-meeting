@@ -1,6 +1,12 @@
 import os, sqlite3, json, secrets, re
-from datetime import date, datetime, timedelta, time
+from datetime import date, datetime, timedelta, time, timezone
+from pathlib import Path
 from urllib.parse import urlencode
+
+from dotenv import load_dotenv
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+from icalendar import Calendar
+import recurring_ical_events
 
 import requests
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -13,8 +19,29 @@ from . import models
 
 router = APIRouter()
 
-GRAPH_ROOT = "https://graph.microsoft.com/v1.0"
-OUTLOOK_STATE = {}
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+load_dotenv(PROJECT_ROOT / ".env", override=False)
+
+OUTLOOK_ICS_CACHE = {
+    "expires_at": 0.0,
+    "events": [],
+    "last_synced": None,
+    "error": None,
+}
+
+WINDOWS_TIMEZONES = {
+    "Eastern Standard Time": "America/New_York",
+    "Central Standard Time": "America/Chicago",
+    "Mountain Standard Time": "America/Denver",
+    "Pacific Standard Time": "America/Los_Angeles",
+    "GMT Standard Time": "Europe/London",
+    "W. Europe Standard Time": "Europe/Berlin",
+    "Central Europe Standard Time": "Europe/Budapest",
+    "India Standard Time": "Asia/Kolkata",
+    "China Standard Time": "Asia/Shanghai",
+    "Tokyo Standard Time": "Asia/Tokyo",
+    "AUS Eastern Standard Time": "Australia/Sydney",
+}
 
 
 def ensure_enhancement_schema():
@@ -277,121 +304,196 @@ def _outlook_config():
     return client_id, client_secret, tenant, redirect
 
 
-@router.get("/api/outlook/status")
-def outlook_status(account_key: str = Query("default"), db: Session = Depends(get_db)):
-    configured = bool(_outlook_config()[0] and _outlook_config()[2] and _outlook_config()[3])
-    connection = db.get(models.OutlookConnection, account_key)
-    return {"configured": configured, "connected": bool(connection and connection.refresh_token), "email": connection.email if connection else None}
-
-
-@router.get("/api/outlook/connect")
-def outlook_connect(account_key: str = Query("default"), request: Request = None):
-    client_id, _, tenant, redirect = _outlook_config()
-    if not client_id or not redirect:
-        raise HTTPException(status_code=400, detail="Microsoft Outlook credentials are not configured")
-    state = secrets.token_urlsafe(24)
-    OUTLOOK_STATE[state] = account_key
-    params = {"client_id": client_id, "response_type": "code", "redirect_uri": redirect,
-              "scope": "offline_access Calendars.Read User.Read", "response_mode": "query", "state": state}
-    return {"authorization_url": f"https://login.microsoftonline.com/{tenant}/oauth2/v2.0/authorize?{urlencode(params)}"}
-
-
-@router.get("/api/outlook/callback")
-def outlook_callback(code: str, state: str, db: Session = Depends(get_db)):
-    account_key = OUTLOOK_STATE.pop(state, None)
-    if not account_key:
-        raise HTTPException(status_code=400, detail="Invalid OAuth state")
-    client_id, client_secret, tenant, redirect = _outlook_config()
-    token_url = f"https://login.microsoftonline.com/{tenant}/oauth2/v2.0/token"
-    response = requests.post(token_url, data={"client_id": client_id, "client_secret": client_secret,
-        "code": code, "redirect_uri": redirect, "grant_type": "authorization_code",
-        "scope": "offline_access Calendars.Read User.Read"}, timeout=20)
-    if response.status_code >= 400:
-        raise HTTPException(status_code=400, detail="Outlook authorization failed")
-    data = response.json()
-    me = requests.get(f"{GRAPH_ROOT}/me", headers={"Authorization": f"Bearer {data['access_token']}"}, timeout=20)
-    email = me.json().get("mail") or me.json().get("userPrincipalName") if me.status_code == 200 else None
-    connection = db.get(models.OutlookConnection, account_key)
-    if not connection:
-        connection = models.OutlookConnection(account_key=account_key)
-        db.add(connection)
-    connection.access_token = data["access_token"]
-    connection.refresh_token = data.get("refresh_token")
-    connection.expires_at = int(datetime.now().timestamp()) + int(data.get("expires_in", 3600))
-    connection.email = email
-    db.commit()
-    frontend = os.environ.get("FRONTEND_URL", "http://localhost:5173")
-    return RedirectResponse(url=f"{frontend}/meeting-calendar")
-
-
-def _get_outlook_token(connection, db):
-    expires = connection.expires_at or 0
-    if expires > int(datetime.now().timestamp()) + 120:
-        return connection.access_token
-    _, client_secret, tenant, _ = _outlook_config()
-    client_id = os.environ.get("MICROSOFT_CLIENT_ID")
-    response = requests.post(f"https://login.microsoftonline.com/{tenant}/oauth2/v2.0/token", data={
-        "client_id": client_id, "client_secret": client_secret, "refresh_token": connection.refresh_token,
-        "grant_type": "refresh_token", "scope": "offline_access Calendars.Read User.Read"}, timeout=20)
-    if response.status_code >= 400:
+def _parse_api_datetime(value: str):
+    if not value:
         return None
-    data = response.json()
-    connection.access_token = data["access_token"]
-    connection.refresh_token = data.get("refresh_token", connection.refresh_token)
-    connection.expires_at = int(datetime.now().timestamp()) + int(data.get("expires_in", 3600))
-    db.commit()
-    return connection.access_token
+    try:
+        parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed
+
+
+def _timezone_for_name(name):
+    if not name:
+        return timezone.utc
+    if isinstance(name, str):
+        mapped = WINDOWS_TIMEZONES.get(name)
+        if mapped:
+            name = mapped
+    try:
+        return ZoneInfo(str(name))
+    except (ZoneInfoNotFoundError, Exception):
+        return timezone.utc
+
+
+def _datetime_with_timezone(value):
+    if isinstance(value, datetime):
+        if value.tzinfo is None:
+            return value.replace(tzinfo=timezone.utc)
+        return value
+    if isinstance(value, date):
+        return datetime(value.year, value.month, value.day, tzinfo=timezone.utc)
+    return None
+
+
+def _event_datetime(value, timezone_name=None):
+    dt = _datetime_with_timezone(value)
+    if dt is None:
+        return None
+    if dt.tzinfo is timezone.utc and timezone_name:
+        tz = _timezone_for_name(timezone_name)
+        try:
+            dt = dt.astimezone(tz)
+        except Exception:
+            pass
+    return dt.isoformat()
+
+
+def _parse_outlook_ics():
+    url = _outlook_ics_url()
+    if not url:
+        return [], "OUTLOOK_ICS_URL is not configured"
+
+    response = requests.get(url, timeout=30)
+    response.raise_for_status()
+
+    calendar = Calendar.from_ical(response.content)
+    now = datetime.now(timezone.utc)
+    range_start = now - timedelta(days=365)
+    range_end = now + timedelta(days=730)
+
+    try:
+        occurrences = recurring_ical_events.of(calendar).between(range_start, range_end)
+    except Exception:
+        occurrences = calendar.walk("VEVENT")
+
+    events = []
+    for component in occurrences:
+        status = str(component.get("STATUS") or "").upper()
+        if status in ("CANCELLED", "CANCELED"):
+            continue
+
+        start_value = component.decoded("DTSTART") if component.has_key("DTSTART") else None
+        end_value = component.decoded("DTEND") if component.has_key("DTEND") else None
+        if start_value is None:
+            continue
+
+        all_day = isinstance(start_value, date) and not isinstance(start_value, datetime)
+        if all_day:
+            start_iso = start_value.isoformat()
+            end_iso = (end_value.isoformat() if isinstance(end_value, date) and not isinstance(end_value, datetime)
+                       else start_value.isoformat())
+        else:
+            timezone_name = None
+            start_prop = component.get("DTSTART")
+            if getattr(start_prop, "params", None):
+                timezone_name = str(start_prop.params.get("TZID") or "")
+            start_iso = _event_datetime(start_value, timezone_name)
+            end_iso = _event_datetime(end_value, timezone_name) if end_value is not None else start_iso
+
+        uid = str(component.get("UID") or "")
+        title = str(component.get("SUMMARY") or "Untitled event")
+        location = str(component.get("LOCATION") or "") or None
+        base_id = uid or f"{title}-{start_iso or ''}"
+        unique_id = f"{base_id}-{start_iso or ''}"
+
+        events.append({
+            "id": unique_id,
+            "title": title,
+            "start": start_iso,
+            "end": end_iso,
+            "location": location,
+            "allDay": all_day,
+            "source": "outlook",
+        })
+
+    events.sort(key=lambda item: item.get("start") or "")
+    return events, None
+
+
+def _sync_outlook_ics(force=False):
+    now = datetime.now(timezone.utc).timestamp()
+    if not force and now < OUTLOOK_ICS_CACHE["expires_at"]:
+        return {
+            "connected": bool(_outlook_ics_url()),
+            "events": OUTLOOK_ICS_CACHE["events"],
+            "last_synced": OUTLOOK_ICS_CACHE["last_synced"],
+            "error": OUTLOOK_ICS_CACHE["error"],
+        }
+
+    try:
+        events, parse_error = _parse_outlook_ics()
+        if parse_error:
+            OUTLOOK_ICS_CACHE["error"] = parse_error
+            OUTLOOK_ICS_CACHE["expires_at"] = now + 60
+        else:
+            OUTLOOK_ICS_CACHE["events"] = events
+            OUTLOOK_ICS_CACHE["last_synced"] = datetime.now(timezone.utc).isoformat()
+            OUTLOOK_ICS_CACHE["error"] = None
+            OUTLOOK_ICS_CACHE["expires_at"] = now + 60
+    except requests.RequestException:
+        OUTLOOK_ICS_CACHE["error"] = "Unable to fetch the Outlook calendar"
+        OUTLOOK_ICS_CACHE["expires_at"] = now + 60
+    except Exception:
+        OUTLOOK_ICS_CACHE["error"] = "Unable to parse the Outlook calendar"
+        OUTLOOK_ICS_CACHE["expires_at"] = now + 60
+
+    return {
+        "connected": bool(_outlook_ics_url()),
+        "events": OUTLOOK_ICS_CACHE["events"],
+        "last_synced": OUTLOOK_ICS_CACHE["last_synced"],
+        "error": OUTLOOK_ICS_CACHE["error"],
+    }
+
+
+def _filter_ics_events(events, start=None, end=None):
+    start_dt = _parse_api_datetime(start)
+    end_dt = _parse_api_datetime(end)
+    if not start_dt or not end_dt:
+        return events
+
+    filtered = []
+    for event in events:
+        try:
+            event_dt = _parse_api_datetime(event["start"])
+        except Exception:
+            event_dt = None
+        if event["allDay"]:
+            event_date = str(event["start"])
+            try:
+                event_dt = datetime.combine(date.fromisoformat(event_date), time.min, tzinfo=timezone.utc)
+            except ValueError:
+                event_dt = None
+        if event_dt and start_dt <= event_dt < end_dt:
+            filtered.append(event)
+    return filtered
+
+
+@router.get("/api/outlook/status")
+def outlook_status(account_key: str = Query("default")):
+    result = _sync_outlook_ics()
+    return result
 
 
 @router.get("/api/outlook/events")
-def outlook_events(start: str = Query(...), end: str = Query(...), account_key: str = Query("default"), db: Session = Depends(get_db)):
-    connection = db.get(models.OutlookConnection, account_key)
-    if not connection:
-        return {"configured": bool(os.environ.get("MICROSOFT_CLIENT_ID")), "connected": False, "events": []}
-    token = _get_outlook_token(connection, db)
-    if not token:
-        return {"connected": False, "events": [], "error": "Authentication expired"}
-    params = {"startDateTime": start, "endDateTime": end, "$select": "id,subject,start,end,isCancelled,showAs,location,webLink", "$orderby": "start/dateTime", "$top": 200}
-    response = requests.get(f"{GRAPH_ROOT}/me/calendarView", headers={"Authorization": f"Bearer {token}"}, params=params, timeout=30)
-    if response.status_code >= 400:
-        return {"connected": True, "events": [], "error": response.text[:300]}
-    events = []
-    for item in response.json().get("value", []):
-        if item.get("isCancelled"):
-            continue
-        events.append({"id": item["id"], "title": item.get("subject") or "Untitled event", "start": item["start"].get("dateTime"),
-                       "end": item["end"].get("dateTime"), "timezone": item["start"].get("timeZone") or "UTC",
-                       "location": item.get("location", {}).get("displayName"), "webLink": item.get("webLink"), "source": "outlook"})
-    return {"connected": True, "events": events}
+def outlook_events(start: str = Query(None), end: str = Query(None), refresh: bool = Query(False), account_key: str = Query("default")):
+    result = _sync_outlook_ics(force=refresh)
+    result = dict(result)
+    result["events"] = _filter_ics_events(result["events"], start, end)
+    return result
 
 
 @router.post("/api/outlook/disconnect")
-def outlook_disconnect(account_key: str = Query("default"), db: Session = Depends(get_db)):
-    connection = db.get(models.OutlookConnection, account_key)
-    if connection:
-        db.delete(connection)
-        db.commit()
+def outlook_disconnect(account_key: str = Query("default")):
     return {"ok": True}
 
 
 @router.post("/api/outlook/create-event")
-def outlook_create_event(payload: dict, account_key: str = Query("default"), db: Session = Depends(get_db)):
-    connection = db.get(models.OutlookConnection, account_key)
-    if not connection:
-        raise HTTPException(status_code=400, detail="Connect Outlook first")
-    token = _get_outlook_token(connection, db)
-    if not token:
-        raise HTTPException(status_code=401, detail="Outlook authentication expired")
-    title = (payload.get("title") or "Task deadline").strip()
-    start = payload.get("start")
-    if not start:
-        raise HTTPException(status_code=422, detail="start is required")
-    body = {"subject": title, "start": {"dateTime": start, "timeZone": payload.get("timezone", "UTC")},
-            "end": {"dateTime": payload.get("end") or start, "timeZone": payload.get("timezone", "UTC")}}
-    response = requests.post(f"{GRAPH_ROOT}/me/events", headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"}, json=body, timeout=30)
-    if response.status_code >= 400:
-        raise HTTPException(status_code=502, detail="Failed to create Outlook event")
-    return response.json()
+def outlook_create_event(payload: dict, account_key: str = Query("default")):
+    raise HTTPException(status_code=404, detail="Creating Outlook events is disabled for read-only calendar sync")
 
 
 def _working_hours(record):
@@ -598,3 +700,7 @@ def _parse_task_deadline(value):
         except Exception:
             continue
     return None
+
+
+def _outlook_ics_url():
+    return (os.environ.get("OUTLOOK_ICS_URL") or "").strip()

@@ -33,3 +33,7 @@ python-dotenv
 langchain-text-splitters
 reportlab>=4.2.5
 requests>=2.32.3
+
+# Outlook published calendar (ICS)
+icalendar>=6.1.0
+recurring-ical-events>=3.5.0

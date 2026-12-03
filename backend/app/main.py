@@ -11,6 +11,8 @@ from typing import Optional, List
 from .odc_tracker import router as odc_router
 from .organization_hierarchy import router as organization_hierarchy_router
 from app.chatbot.router import router as chatbot_router
+from pathlib import Path
+from dotenv import load_dotenv
 
 from fastapi import (
     FastAPI,
@@ -31,6 +33,10 @@ from .database import engine, get_db
 from .excel_processor import process_excel_file
 from .enhancements import router as enhancements_router, ensure_enhancement_schema
 
+
+# Load the workspace .env file
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+load_dotenv(PROJECT_ROOT / ".env", override=False)
 
 # ============================================================
 # FASTAPI
