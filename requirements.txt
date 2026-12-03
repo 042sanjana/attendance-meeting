@@ -37,3 +37,7 @@ accelerate>=1.1.0
 # Email utilities
 email-validator>=2.2.0
 yagmail>=0.15.293
+
+# Outlook published calendar (ICS)
+icalendar>=6.1.0
+recurring-ical-events>=3.5.0

@@ -27,7 +27,7 @@ export default function MeetingRegisterPage({ onAuthSuccess }) {
       return
     }
 
-    if (!email.toLowerCase().endsWith('@mph.com')) {
+    if (!email.toLowerCase().endsWith('@mphasis.com')) {
       setError('Use corporate email (@mph.com)')
       return
     }

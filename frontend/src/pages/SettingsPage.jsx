@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Camera, Edit3, Save, X } from 'lucide-react'
-import { getProfile, updateProfile, getOutlookStatus, startOutlookConnect, disconnectOutlook } from '../api'
+import { Camera, Edit3, RefreshCw, Save, X } from 'lucide-react'
+import { getProfile, updateProfile, getOutlookStatus, getOutlookEvents } from '../api'
 import { getCurrentMeetingUser } from '../meetingApi'
 
 function calculateAge(dob) {
@@ -62,16 +62,21 @@ export default function SettingsPage() {
     finally { setSaving(false) }
   }
 
-  const connectOutlook = async () => {
-    try {
-      const { data } = await startOutlookConnect(accountKey)
-      window.location.href = data.authorization_url
-    } catch (error) { setMessage(error?.response?.data?.detail || 'Outlook cannot be configured.') }
-  }
+  useEffect(() => {
+    load()
+    const intervalId = setInterval(load, 60000)
+    return () => clearInterval(intervalId)
+  }, [accountKey])
 
-  const disconnect = async () => {
-    await disconnectOutlook(accountKey)
-    setOutlook((current) => ({ ...current, connected: false, email: null }))
+  const refreshOutlook = async () => {
+    setMessage('Refreshing Outlook calendar...')
+    try {
+      const { data } = await getOutlookEvents(undefined, undefined, accountKey, true)
+      setOutlook(data)
+      setMessage(data.error || 'Outlook calendar refreshed.')
+    } catch (error) {
+      setMessage(error?.response?.data?.detail || 'Failed to refresh Outlook calendar.')
+    }
   }
 
   const renderField = (label, field, type = 'text') => (
@@ -120,8 +125,13 @@ export default function SettingsPage() {
 
         <section className="settings-card">
           <div className="settings-section-title"><h3>Account Settings</h3></div>
-          <div className="outlook-account"><div><strong>Microsoft Outlook</strong><span>{outlook.connected ? `Connected${outlook.email ? `: ${outlook.email}` : ''}` : outlook.configured ? 'Not connected' : 'Credentials not configured'}</span></div>
-            {outlook.connected ? <button className="secondary-btn" onClick={disconnect}>Disconnect</button> : <button className="primary-btn" disabled={!outlook.configured} onClick={connectOutlook}>Connect Outlook</button>}
+          <div className="outlook-account">
+            <div>
+              <strong>Microsoft Outlook</strong>
+              <span>{outlook.error ? `Sync error: ${outlook.error}` : outlook.connected ? 'Calendar connected by published ICS link' : 'Published ICS link not configured'}</span>
+              {outlook.last_synced && <small>Last synced: {new Date(outlook.last_synced).toLocaleString()}</small>}
+            </div>
+            <button className="secondary-btn" onClick={refreshOutlook}><RefreshCw size={16}/>Refresh</button>
           </div>
         </section>
       </div>

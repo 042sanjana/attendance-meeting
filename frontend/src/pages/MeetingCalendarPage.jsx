@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ChevronLeft, ChevronRight, Link2 } from 'lucide-react'
+import { ChevronLeft, ChevronRight, RefreshCw } from 'lucide-react'
 import axios from 'axios'
 import { MEETING_API_BASE, getCurrentMeetingUser } from '../meetingApi'
-import { getOutlookStatus, startOutlookConnect, getOutlookEvents, createOutlookEvent } from '../api'
+import { getOutlookStatus, getOutlookEvents } from '../api'
 
 const pad = (n) => String(n).padStart(2, '0')
 const toLocalDate = (date) => `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
@@ -51,13 +51,21 @@ export default function MeetingCalendarPage() {
         getOutlookEvents(start.toISOString(), end.toISOString(), accountKey),
       ])
       setOutlook(statusRes.data)
-      if (outlookRes.data.connected) outlookRes.data.events.forEach((event) => combined.push({ ...event,
-        start: new Date(event.start), end: new Date(event.end), source: 'outlook' }))
+      if (outlookRes.data.connected) outlookRes.data.events.forEach((event) => combined.push({
+        ...event,
+        start: event.allDay ? new Date(`${event.start}T00:00:00`) : new Date(event.start),
+        end: event.allDay ? new Date(`${event.end || event.start}T00:00:00`) : new Date(event.end),
+        source: 'outlook'
+      }))
     } catch (e) { /* Outlook is optional */ }
     setEvents(combined)
   }
 
-  useEffect(() => { load() }, [selectedDate, accountKey])
+  useEffect(() => {
+    load()
+    const intervalId = setInterval(load, 60000)
+    return () => clearInterval(intervalId)
+  }, [selectedDate, accountKey])
 
   const navigateDate = (direction) => {
     setSelectedDate((current) => {
@@ -87,18 +95,21 @@ export default function MeetingCalendarPage() {
     return Array.from({ length: 42 }, (_, index) => { const date = new Date(gridStart); date.setDate(gridStart.getDate() + index); return date })
   }, [selectedDate])
 
-  const connect = async () => {
-    try { const { data } = await startOutlookConnect(accountKey); window.location.href = data.authorization_url }
-    catch (e) { setError(e?.response?.data?.detail || 'Outlook is not configured.') }
+  const refresh = () => {
+    setError('')
+    load()
   }
 
-  const addTaskToOutlook = async (event) => {
-    if (!outlook.connected) return
+  const refreshOutlook = async () => {
     try {
-      await createOutlookEvent(accountKey, { title: event.title, start: event.start.toISOString(), end: event.end.toISOString(), timezone: Intl.DateTimeFormat().resolvedOptions().timeZone })
-      setError('Task added to Outlook.')
+      const start = new Date(selectedDate.getFullYear(), selectedDate.getMonth() - 1, 1)
+      const end = new Date(selectedDate.getFullYear(), selectedDate.getMonth() + 2, 1)
+      const { data } = await getOutlookEvents(start.toISOString(), end.toISOString(), accountKey, true)
+      setOutlook(data)
       await load()
-    } catch (e) { setError(e?.response?.data?.detail || 'Could not add the task to Outlook.') }
+    } catch (error) {
+      setError(error?.response?.data?.detail || 'Outlook refresh failed.')
+    }
   }
 
   const eventClass = (event) => {
@@ -114,7 +125,11 @@ export default function MeetingCalendarPage() {
       <div className="chart-card meeting-panel">
         <div className="meeting-page-header calendar-header">
           <div><p className="eyebrow">Meeting Management</p><h2>Task Calendar</h2></div>
-          <button className="secondary-btn" onClick={outlook.connected ? () => {} : connect}><Link2 size={16}/>{outlook.connected ? `Outlook: ${outlook.email || 'Connected'}` : 'Connect Outlook'}</button>
+          <div className="calendar-sync-status">
+            <span>{outlook.error ? `Outlook sync error: ${outlook.error}` : outlook.connected ? 'Outlook calendar synced' : 'Outlook calendar not configured'}</span>
+            {outlook.last_synced && <small>Last synced: {new Date(outlook.last_synced).toLocaleTimeString()}</small>}
+            <button className="secondary-btn" onClick={refreshOutlook}><RefreshCw size={16}/>Refresh</button>
+          </div>
         </div>
 
         <div className="calendar-toolbar">
@@ -141,7 +156,6 @@ export default function MeetingCalendarPage() {
               <div><strong>{event.title}</strong><span>{event.start.toLocaleString()} {event.source === 'outlook' ? '• Outlook' : event.source === 'internal-meeting' ? '• Internal meeting' : `• ${event.status || 'Task'}`}</span></div>
               {event.owner && <span>Assigned to: {event.owner}</span>}
               {event.priority && <span className="priority-pill">{event.priority}</span>}
-              {event.source === 'task' && outlook.connected && <button className="secondary-btn" onClick={(e) => { e.stopPropagation(); addTaskToOutlook(event) }}>Add to Outlook</button>}
             </article>
           ))}</div>
         )}

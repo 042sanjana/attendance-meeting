@@ -135,7 +135,7 @@ export const markAllNotificationsRead = (accountKey = 'default') => api.post('/n
 export const dismissNotification = (id) => api.post(`/notifications/${id}/dismiss`)
 export const getOutlookStatus = (accountKey = 'default') => api.get('/outlook/status', { params: { account_key: accountKey } })
 export const startOutlookConnect = (accountKey = 'default') => api.get('/outlook/connect', { params: { account_key: accountKey } })
-export const getOutlookEvents = (start, end, accountKey = 'default') => api.get('/outlook/events', { params: { start, end, account_key: accountKey } })
+export const getOutlookEvents = (start, end, accountKey = 'default', refresh = false) => api.get('/outlook/events', { params: { start, end, account_key: accountKey, refresh } })
 export const disconnectOutlook = (accountKey = 'default') => api.post('/outlook/disconnect', null, { params: { account_key: accountKey } })
 export const createOutlookEvent = (accountKey, data) => api.post('/outlook/create-event', data, { params: { account_key: accountKey } })
 
