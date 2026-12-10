@@ -56,15 +56,7 @@ export default function Sidebar({ onUploadClick, onReset, meetingUser = {}, onMe
         <NavLink to="/odc-tracker" className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}><ClipboardList size={18} /><span>ODC Tracker</span></NavLink>
         <NavLink to="/organization-hierarchy" className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}><GitBranch size={18} /><span>Hierarchy</span></NavLink>
         <button type="button" className="nav-item" onClick={onFeedbackClick}><MessageSquareText size={18} /><span>Employee Feedback</span>{feedbackPending > 0 && <span className="nav-badge">{feedbackPending}</span>}</button>
-        <a className="nav-item" href="#employees-section">
-          <Users size={18} />
-          <span>Employees</span>
-        </a>
-        <a className="nav-item" href="#charts-section">
-          <BarChart3 size={18} />
-          <span>Analytics</span>
-        </a>
-
+        
         <div className="sidebar-section-label">Meeting Management</div>
         <NavLink to="/meeting-upload" className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}><Mic size={18} /><span>Upload Meeting</span></NavLink>
         <NavLink to="/meeting-history" className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}><History size={18} /><span>Meeting History</span></NavLink>
