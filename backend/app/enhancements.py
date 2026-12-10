@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 
 from .database import engine, get_db
 from . import models
+from .organization_hierarchy import get_employee_hierarchy_details
 
 router = APIRouter()
 
@@ -567,6 +568,14 @@ def employee_pdf_report(emp_id: str, start_date: str | None = Query(None), end_d
     emp = db.get(models.Employee, emp_id)
     if not emp:
         raise HTTPException(status_code=404, detail="Employee not found")
+
+    hierarchy = get_employee_hierarchy_details(emp_id)
+    hierarchy_name = hierarchy.get("employee_name") or emp.name
+    hierarchy_email = hierarchy.get("email_address")
+    hierarchy_department = hierarchy.get("department")
+    hierarchy_location = hierarchy.get("location")
+    hierarchy_manager = hierarchy.get("manager_name")
+
     q = db.query(models.Attendance).filter(models.Attendance.emp_id == emp_id)
     try:
         start = date.fromisoformat(start_date) if start_date else None
@@ -599,14 +608,13 @@ def employee_pdf_report(emp_id: str, start_date: str | None = Query(None), end_d
                             title=f"Attendance Report - {emp.name}")
     styles = getSampleStyleSheet()
     styles.add(ParagraphStyle(name="ReportTitle", parent=styles["Title"], alignment=TA_CENTER, textColor=colors.HexColor("#4f46e5")))
-    story = [Paragraph("Individual Attendance Report", styles["ReportTitle"]), Spacer(1, 4*mm)]
+    story = [Paragraph("Attendance Report", styles["ReportTitle"]), Spacer(1, 4*mm)]
 
     period_start = start.isoformat() if start else (records[0].date.isoformat() if records else "Not specified")
     period_end = end.isoformat() if end else (records[-1].date.isoformat() if records else "Not specified")
-    info = [["Employee", emp.name, "Employee ID", emp.emp_id],
-            ["Email", _display(emp.email), "Phone", _display(emp.phone)],
-            ["Department", _display(emp.department), "Designation", _display(emp.designation)],
-            ["Reporting Manager", _display(emp.reporting_manager), "Location", _display(emp.location)],
+    info = [["Employee", hierarchy_name, "Employee ID", emp.emp_id],
+            ["Email", _display(hierarchy_email), "Department", _display(hierarchy_department)],
+            ["Location", _display(hierarchy_location), "Reporting Manager", _display(hierarchy_manager)],
             ["Reporting Period", f"{period_start} to {period_end}", "Generated", datetime.now().strftime("%d %b %Y %I:%M %p")]]
     table = Table(info, colWidths=[28*mm, 52*mm, 32*mm, 52*mm])
     table.setStyle(TableStyle([("GRID", (0,0), (-1,-1), 0.25, colors.HexColor("#d8dce6")), ("BACKGROUND", (0,0), (-1,-1), colors.white), ("FONTNAME", (0,0), (0,-1), "Helvetica-Bold"), ("FONTNAME", (2,0), (2,-1), "Helvetica-Bold"), ("FONTSIZE", (0,0), (-1,-1), 8)]))

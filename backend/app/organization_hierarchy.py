@@ -30,6 +30,7 @@ def create_tables() -> None:
             employee_number TEXT PRIMARY KEY,
             employee_name TEXT,
             designation TEXT,
+            department TEXT,
             manager_id TEXT,
             date_of_joining TEXT,
             email_address TEXT,
@@ -45,6 +46,11 @@ def create_tables() -> None:
         )
         """
     )
+
+    columns = {row[1] for row in cursor.execute("PRAGMA table_info(employees)").fetchall()}
+    if "department" not in columns:
+        cursor.execute("ALTER TABLE employees ADD COLUMN department TEXT")
+
     conn.commit()
     conn.close()
 
@@ -76,10 +82,15 @@ def normalize(value: Any) -> str | None:
 
 
 HIERARCHY_COLUMNS = (
-    "EMPLOYEE NUMBER", "EMPLOYEE NAME", "DESIGNATION", "MANAGER ID",
+    "EMPLOYEE NUMBER", "EMPLOYEE NAME", "DESIGNATION", "DEPARTMENT", "MANAGER ID",
     "DATE OF JOINING", "EMAIL ADDRESS", "LOCATION", "RESOURCE COUNTRY",
     "RESOURCE ONSITE OFFSHORE", "ONSITE OFFSHORE NEARSHORE", "CLIENT LOCATION",
     "EMP_WORK_LOCATION", "FROM_DATE", "GENDER", "PROFILE",
+)
+
+HIERARCHY_REQUIRED_COLUMNS = tuple(
+    column for column in HIERARCHY_COLUMNS
+    if column != "DEPARTMENT"
 )
 
 
@@ -99,7 +110,7 @@ def validate_hierarchy_sheet(file_bytes: bytes, expected_ids: set[str] | None = 
         raise ValueError(f"Could not read the Hierarchy sheet: {exc}") from exc
 
     df.columns = [str(column).strip() for column in df.columns]
-    missing = [column for column in HIERARCHY_COLUMNS if column not in df.columns]
+    missing = [column for column in HIERARCHY_REQUIRED_COLUMNS if column not in df.columns]
     if missing:
         raise ValueError("Missing required hierarchy columns: " + ", ".join(missing))
 
@@ -109,7 +120,11 @@ def validate_hierarchy_sheet(file_bytes: bytes, expected_ids: set[str] | None = 
     ids = set()
 
     for excel_row, (_, row) in enumerate(df.iterrows(), start=2):
-        record = {column: (None if pd.isna(row[column]) else str(row[column]).strip()) for column in HIERARCHY_COLUMNS}
+        record = {
+            column: (None if pd.isna(row[column]) else str(row[column]).strip())
+            for column in HIERARCHY_COLUMNS
+            if column in df.columns
+        }
         emp_id = normalize(record["EMPLOYEE NUMBER"])
         name = (record["EMPLOYEE NAME"] or "").strip()
         manager_id = normalize(record["MANAGER ID"])
@@ -188,15 +203,16 @@ def replace_hierarchy_records(records: list[dict]) -> int:
             profile = record.get("PROFILE") or record.get("profile") or (FEMALE_PROFILE if gender == "female" else MALE_PROFILE)
             conn.execute(
                 """INSERT INTO employees (
-                    employee_number, employee_name, designation, manager_id,
+                    employee_number, employee_name, designation, department, manager_id,
                     date_of_joining, email_address, location, resource_country,
                     resource_onsite_offshore, onsite_offshore_nearshore, client_location,
                     emp_work_location, from_date, gender, profile
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
                     employee_number,
                     record.get("EMPLOYEE NAME") or record.get("employee_name"),
                     record.get("DESIGNATION") or record.get("designation"),
+                    record.get("DEPARTMENT") or record.get("department"),
                     normalize(record.get("MANAGER ID") or record.get("manager_id")),
                     record.get("DATE OF JOINING") or record.get("date_of_joining"),
                     record.get("EMAIL ADDRESS") or record.get("email_address"),
@@ -245,6 +261,7 @@ def insert_employee(employee: Dict[str, Any]) -> None:
             employee_number,
             employee_name,
             designation,
+            department,
             manager_id,
             date_of_joining,
             email_address,
@@ -257,12 +274,13 @@ def insert_employee(employee: Dict[str, Any]) -> None:
             from_date,
             gender,
             profile
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
             employee_number,
             employee.get("employee_name") or employee.get("EMPLOYEE NAME"),
             employee.get("designation") or employee.get("DESIGNATION"),
+            employee.get("department") or employee.get("DEPARTMENT"),
             manager_id,
             employee.get("date_of_joining") or employee.get("DATE OF JOINING"),
             employee.get("email_address") or employee.get("EMAIL ADDRESS"),
@@ -303,6 +321,7 @@ def build_hierarchy(data: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
             "EMPLOYEE NUMBER": emp_id,
             "EMPLOYEE NAME": employee.get("employee_name") or employee.get("EMPLOYEE NAME"),
             "DESIGNATION": employee.get("designation") or employee.get("DESIGNATION"),
+            "DEPARTMENT": employee.get("department") or employee.get("DEPARTMENT"),
             "MANAGER ID": manager_id,
             "DATE OF JOINING": employee.get("date_of_joining") or employee.get("DATE OF JOINING"),
             "EMAIL ADDRESS": employee.get("email_address") or employee.get("EMAIL ADDRESS"),
@@ -370,6 +389,7 @@ def add_employee(employee: Dict[str, Any]) -> List[Dict[str, Any]]:
     normalized["EMPLOYEE NUMBER"] = employee.get("EMPLOYEE NUMBER") or employee.get("employee_number")
     normalized["EMPLOYEE NAME"] = employee.get("EMPLOYEE NAME") or employee.get("employee_name")
     normalized["DESIGNATION"] = employee.get("DESIGNATION") or employee.get("designation")
+    normalized["DEPARTMENT"] = employee.get("DEPARTMENT") or employee.get("department")
     normalized["MANAGER ID"] = employee.get("MANAGER ID") or employee.get("manager_id")
     normalized["GENDER"] = employee.get("GENDER") or employee.get("gender")
     insert_employee(normalized)
@@ -384,6 +404,7 @@ def update_employee(employee_number: str, employee: Dict[str, Any]) -> List[Dict
         UPDATE employees SET
             employee_name = ?,
             designation = ?,
+            department = ?,
             manager_id = ?,
             date_of_joining = ?,
             email_address = ?,
@@ -401,6 +422,7 @@ def update_employee(employee_number: str, employee: Dict[str, Any]) -> List[Dict
         (
             employee.get("EMPLOYEE NAME") or employee.get("employee_name"),
             employee.get("DESIGNATION") or employee.get("designation"),
+            employee.get("DEPARTMENT") or employee.get("department"),
             normalize(employee.get("MANAGER ID") or employee.get("manager_id")),
             employee.get("DATE OF JOINING") or employee.get("date_of_joining"),
             employee.get("EMAIL ADDRESS") or employee.get("email_address"),
@@ -516,6 +538,47 @@ def get_all():
         stack.extend(node["children"])
 
     return employees
+
+
+def get_employee_hierarchy_details(employee_number: str) -> Dict[str, Any]:
+    """Return hierarchy fields used by the attendance PDF report."""
+    create_tables()
+    conn = get_connection()
+    try:
+        employee = conn.execute(
+            """SELECT employee_number, employee_name, department, manager_id,
+                      email_address, location
+               FROM employees WHERE employee_number = ?""",
+            (normalize(employee_number),),
+        ).fetchone()
+
+        if not employee:
+            return {
+                "employee_name": None,
+                "department": None,
+                "email_address": None,
+                "location": None,
+                "manager_id": None,
+                "manager_name": None,
+            }
+
+        manager = None
+        if employee["manager_id"]:
+            manager = conn.execute(
+                "SELECT employee_name FROM employees WHERE employee_number = ?",
+                (normalize(employee["manager_id"]),),
+            ).fetchone()
+
+        return {
+            "employee_name": employee["employee_name"],
+            "department": employee["department"],
+            "email_address": employee["email_address"],
+            "location": employee["location"],
+            "manager_id": employee["manager_id"],
+            "manager_name": manager["employee_name"] if manager else employee["manager_id"],
+        }
+    finally:
+        conn.close()
 
 
 create_tables()
