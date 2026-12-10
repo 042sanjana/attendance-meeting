@@ -61,9 +61,13 @@ export default function MeetingRegisterPage({ onAuthSuccess }) {
         return
       }
 
-      setMeetingAuth(data.user, data.access_token)
-      if (onAuthSuccess) onAuthSuccess()
-      navigate('/meeting-history')
+      setError('')
+      setName('')
+      setEmail('')
+      setPassword('')
+      setConfirmPassword('')
+      window.alert(data.message || 'Registration successful. You can now login.')
+      navigate('/meeting-login')
     } catch (err) {
       setError('Meeting server is unavailable. Start the application with start.bat.')
     }

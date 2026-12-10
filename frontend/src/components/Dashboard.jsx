@@ -31,7 +31,7 @@ export default function Dashboard({ refreshKey }) {
     console.error('Dashboard loading error:', err)
 
     setLoadError(
-      'Could not reach the backend API. Make sure the FastAPI server is running on port 8000.'
+      'Could not reach the backend API. Make sure the FastAPI server is running on port 8002.'
     )
 
   } finally {

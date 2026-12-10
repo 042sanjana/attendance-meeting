@@ -18,7 +18,8 @@ import SettingsPage from './pages/SettingsPage.jsx'
 import ActivityCenterPage from './pages/ActivityCenterPage.jsx'
 import { getCurrentMeetingUser, isMeetingAuthenticated, clearMeetingAuth } from './meetingApi.js'
 import { getNotifications, syncNotifications, markNotificationRead, dismissNotification } from './api.js'
-import ChatbotWidget from './components/ChatbotWidget.jsx'  
+import ChatbotWidget from './components/ChatbotWidget.jsx'
+import EmployeeFeedbackSidebar from './components/EmployeeFeedbackSidebar.jsx'  
 
 function ProtectedMeetingRoute({ children }) {
   return isMeetingAuthenticated() ? children : <Navigate to="/meeting-login" replace />
@@ -26,6 +27,7 @@ function ProtectedMeetingRoute({ children }) {
 
 export default function App() {
   const [uploadOpen, setUploadOpen] = useState(false)
+  const [feedbackOpen, setFeedbackOpen] = useState(false)
   const [refreshKey, setRefreshKey] = useState(0)
   const [meetingUser, setMeetingUser] = useState(() => getCurrentMeetingUser())
   const [notifications, setNotifications] = useState([])
@@ -92,6 +94,7 @@ export default function App() {
         onReset={handleReset}
         meetingUser={meetingUser}
         onMeetingLogout={handleMeetingLogout}
+        onFeedbackClick={() => setFeedbackOpen(true)}
       />
       <div className="main-area">
         <Topbar onUploadClick={() => setUploadOpen(true)} />
@@ -128,7 +131,8 @@ export default function App() {
         <div className="activity-popup" role="alert">
           <div className="activity-popup-main" onClick={async () => {
             await markNotificationRead(popup.id)
-            if (popup.related_path) navigate(popup.related_path)
+            if (popup.activity_type === 'feedback_reminder') setFeedbackOpen(true)
+            else if (popup.related_path) navigate(popup.related_path)
             setPopup(null)
           }}>
             <strong>{popup.title}</strong>
@@ -142,6 +146,7 @@ export default function App() {
         </div>
       )}
       <ChatbotWidget />
+      <EmployeeFeedbackSidebar open={feedbackOpen} onClose={() => setFeedbackOpen(false)} />
     </div>
   )
 }

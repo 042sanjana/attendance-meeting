@@ -1,12 +1,13 @@
 import React, { useEffect, useState } from 'react'
 import { NavLink } from 'react-router-dom'
-import { LayoutDashboard, Users, UploadCloud, BarChart3, Building2, ClipboardList, Mic, History, CheckSquare, CalendarRange, LogIn, UserPlus, LogOut, UserCircle2, GitBranch, Settings, Bell } from 'lucide-react'
+import { LayoutDashboard, Users, UploadCloud, BarChart3, Building2, ClipboardList, Mic, History, CheckSquare, CalendarRange, LogIn, UserPlus, LogOut, UserCircle2, GitBranch, Settings, Bell, MessageSquareText } from 'lucide-react'
 import ResetDataButton from './ResetDataButton.jsx'
-import { getNotifications, syncNotifications } from '../api.js'
+import { getNotifications, syncNotifications, getFeedbackTasks } from '../api.js'
 
-export default function Sidebar({ onUploadClick, onReset, meetingUser = {}, onMeetingLogout }) {
+export default function Sidebar({ onUploadClick, onReset, meetingUser = {}, onMeetingLogout, onFeedbackClick }) {
   const isLoggedIn = Boolean(meetingUser?.id || meetingUser?.email)
   const [unread, setUnread] = useState(0)
+  const [feedbackPending, setFeedbackPending] = useState(0)
   const accountKey = meetingUser?.email || meetingUser?.id?.toString() || 'default'
 
   useEffect(() => {
@@ -22,6 +23,20 @@ export default function Sidebar({ onUploadClick, onReset, meetingUser = {}, onMe
     const timer = setInterval(load, 60000)
     return () => { active = false; clearInterval(timer) }
   }, [accountKey])
+
+  useEffect(() => {
+    let active = true
+    const loadFeedback = async () => {
+      try {
+        const month = new Date().toISOString().slice(0, 7)
+        const { data } = await getFeedbackTasks(month)
+        if (active) setFeedbackPending((data || []).filter((task) => task.status !== 'Completed').length)
+      } catch (error) { /* feedback badge remains available */ }
+    }
+    loadFeedback()
+    const timer = setInterval(loadFeedback, 60000)
+    return () => { active = false; clearInterval(timer) }
+  }, [])
 
   return (
     <aside className="sidebar">
@@ -40,6 +55,7 @@ export default function Sidebar({ onUploadClick, onReset, meetingUser = {}, onMe
         </NavLink>
         <NavLink to="/odc-tracker" className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}><ClipboardList size={18} /><span>ODC Tracker</span></NavLink>
         <NavLink to="/organization-hierarchy" className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}><GitBranch size={18} /><span>Hierarchy</span></NavLink>
+        <button type="button" className="nav-item" onClick={onFeedbackClick}><MessageSquareText size={18} /><span>Employee Feedback</span>{feedbackPending > 0 && <span className="nav-badge">{feedbackPending}</span>}</button>
         <a className="nav-item" href="#employees-section">
           <Users size={18} />
           <span>Employees</span>

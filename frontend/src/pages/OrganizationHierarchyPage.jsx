@@ -114,8 +114,6 @@ const layoutTree = (nodes) => {
 function OrganizationHierarchyPage() {
   const [hierarchy, setHierarchy] = useState([])
   const [selectedEmployee, setSelectedEmployee] = useState(null)
-  const [file, setFile] = useState(null)
-  const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [collapsedNodes, setCollapsedNodes] = useState(new Set())
   const [employeeSearch, setEmployeeSearch] = useState('')
@@ -397,35 +395,10 @@ function OrganizationHierarchyPage() {
 
   useEffect(() => {
     loadHierarchy()
+    const handleHierarchyChanged = () => loadHierarchy()
+    window.addEventListener('hierarchyChanged', handleHierarchyChanged)
+    return () => window.removeEventListener('hierarchyChanged', handleHierarchyChanged)
   }, [])
-
-  const uploadHierarchy = async () => {
-    if (!file) {
-      setError('Please select an Excel file first.')
-      return
-    }
-
-    const formData = new FormData()
-    formData.append('file', file)
-
-    try {
-      setLoading(true)
-      setError('')
-      const response = await axios.post(`${API_BASE}/upload-org`, formData, {
-        headers: { 'Content-Type': 'multipart/form-data' },
-      })
-      const data = response.data || []
-      setHierarchy(data)
-      setSelectedEmployee(null)
-      setCollapsedNodes(new Set())
-      setFile(null)
-    } catch (err) {
-      console.error('Upload failed', err)
-      setError(err?.response?.data?.detail || 'Unable to upload hierarchy file.')
-    } finally {
-      setLoading(false)
-    }
-  }
 
   const renderNode = (employee) => {
     const employeeNumber = employee['EMPLOYEE NUMBER']
@@ -493,10 +466,6 @@ function OrganizationHierarchyPage() {
       </div>
 
       <div className="org-toolbar">
-        <input type="file" accept=".xlsx,.xls" onChange={(e) => setFile(e.target.files?.[0] || null)} />
-        <button type="button" className="primary-btn" onClick={uploadHierarchy} disabled={loading}>
-          {loading ? 'Uploading...' : 'Upload Excel'}
-        </button>
         <button type="button" className="secondary-btn" onClick={loadHierarchy}>Refresh</button>
 
         {hierarchy.length > 0 && (

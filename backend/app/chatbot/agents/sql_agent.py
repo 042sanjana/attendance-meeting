@@ -350,6 +350,29 @@ def run_module_agent(module: str, question: str, employee_ids=None, employee_nam
         except (SQLExecutionError, UnsafeSQL) as exc:
             log.warning("odc overview failed, trying the planner: %s", exc)
 
+    if module == "attendance" and not employee_ids:
+        status_match = ATTENDANCE_STATUS_RE.search(question)
+        if status_match:
+            status_token = status_match.group(0).lower()
+            status = "Present" if status_token in ("present",) else ("WFH" if status_token in ("wfh", "work from home") else "Absent")
+            try:
+                result.update(data=execute_select("attendance", ATTENDANCE_STATUS_SQL, {"status": status}), sql="attendance status lookup")
+                return result
+            except DatabaseUnavailable:
+                result["error"] = "database_unavailable"
+                return result
+            except (SQLExecutionError, UnsafeSQL) as exc:
+                log.warning("attendance status lookup failed: %s", exc)
+        elif ATTENDANCE_OVERVIEW_RE.search(question):
+            try:
+                result.update(data=execute_select("attendance", ATTENDANCE_OVERVIEW_SQL), sql="attendance overview")
+                return result
+            except DatabaseUnavailable:
+                result["error"] = "database_unavailable"
+                return result
+            except (SQLExecutionError, UnsafeSQL) as exc:
+                log.warning("attendance overview failed: %s", exc)
+
     try:
         schema = get_module_schema(module)
         date_context = get_date_context()
@@ -383,3 +406,25 @@ def _finish(module, question, employee_ids, result):
             log.warning("%s id lookup failed: %s", module, exc)
 
     return result
+
+ATTENDANCE_OVERVIEW_SQL = """
+SELECT (SELECT MAX(date(a2."date")) FROM attendance a2) AS latest_date,
+       a.status,
+       COUNT(DISTINCT a.emp_id) AS employees,
+       COUNT(*) AS days
+FROM attendance a
+WHERE date(a."date") = (SELECT MAX(date(a2."date")) FROM attendance a2)
+GROUP BY a.status
+ORDER BY employees DESC, a.status"""
+
+ATTENDANCE_STATUS_SQL = """
+SELECT e.emp_id, e.name, a.status
+FROM attendance a
+JOIN employees e ON e.emp_id = a.emp_id
+WHERE date(a."date") = (SELECT MAX(date(a2."date")) FROM attendance a2)
+  AND LOWER(TRIM(a.status)) = LOWER(TRIM(:status))
+ORDER BY e.name
+LIMIT 100"""
+
+ATTENDANCE_OVERVIEW_RE = re.compile(r"\b(latest|today|attendance summary|summary|overview|status breakdown)\b", re.I)
+ATTENDANCE_STATUS_RE = re.compile(r"\b(absent|present|wfh|work from home)\b", re.I)

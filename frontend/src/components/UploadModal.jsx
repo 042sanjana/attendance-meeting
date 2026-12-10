@@ -40,6 +40,7 @@ export default function UploadModal({ onClose, onSuccess }) {
         if (evt.total) setProgress(Math.round((evt.loaded / evt.total) * 100))
       })
       setResult(res.data)
+      window.dispatchEvent(new Event('hierarchyChanged'))
       setStatus('success')
       onSuccess?.()
     } catch (err) {
@@ -72,9 +73,9 @@ export default function UploadModal({ onClose, onSuccess }) {
           {status !== 'success' && (
             <>
               <p className="modal-hint">
-                Expected columns: <strong>Emp No, Employee Name, Date, Attendance Status,
-                CheckIn, CheckOut, Comments</strong>. New employees are added automatically;
-                existing attendance for the same employee and date is updated, not duplicated.
+                Upload an attendance Excel file or a combined workbook with <strong>Attendance</strong>
+                and <strong>Hierarchy</strong> sheets. Combined files update both dashboards; attendance-only
+                files leave the organization hierarchy unchanged.
               </p>
 
               <div
@@ -164,6 +165,18 @@ export default function UploadModal({ onClose, onSuccess }) {
                   <span className="result-stat-value">{result.error_rows}</span>
                   <span className="result-stat-label">Errors</span>
                 </div>
+                {result.hierarchy_present && (
+                  <>
+                    <div className="result-stat">
+                      <span className="result-stat-value">{result.hierarchy_rows}</span>
+                      <span className="result-stat-label">Hierarchy Rows</span>
+                    </div>
+                    <div className="result-stat">
+                      <span className="result-stat-value">{result.hierarchy_inserted}</span>
+                      <span className="result-stat-label">Hierarchy Replaced</span>
+                    </div>
+                  </>
+                )}
               </div>
 
               {result.error_rows > 0 && (
@@ -175,6 +188,22 @@ export default function UploadModal({ onClose, onSuccess }) {
                       <tbody>
                         {result.errors.map((e, i) => (
                           <tr key={i}><td>{e.row}</td><td>{e.reason}</td></tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+
+              {result.hierarchy_errors?.length > 0 && (
+                <div className="preview-section">
+                  <h4>Hierarchy Row Errors</h4>
+                  <div className="preview-scroll">
+                    <table className="preview-table">
+                      <thead><tr><th>Row</th><th>Reason</th></tr></thead>
+                      <tbody>
+                        {result.hierarchy_errors.map((error, index) => (
+                          <tr key={index}><td>{error.row || '—'}</td><td>{error.reason}</td></tr>
                         ))}
                       </tbody>
                     </table>

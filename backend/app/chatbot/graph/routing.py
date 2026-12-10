@@ -9,13 +9,14 @@ from app.chatbot.tools.schema_discovery import find_employee_ids_in_text
 
 log = logging.getLogger(__name__)
 
-VALID = ("attendance", "hierarchy", "odc", "meeting")
+VALID = ("attendance", "hierarchy", "odc", "meeting", "feedback")
 
 STRONG = {
     "attendance": r"\battendance\b",
     "hierarchy": r"\bhierarchy\b|\borg(?:anization|anisation)?(?:al)? chart\b",
     "odc": r"\bodc\b",
     "meeting": r"\bmeetings?\b|\btranscripts?\b|\baction items?\b|\bminutes\b",
+    "feedback": r"\bfeedback\b|\bperformance review\b|\bappraisal\b|\bperformance(?:\s+of)?\b",
 }
 
 BROAD = {
@@ -23,6 +24,7 @@ BROAD = {
     "hierarchy": r"\b(manager|managers|reports? to|reporting|direct reports?|designation|team members?|subordinates?|employee details|location)\b",
     "odc": r"\b(onsite|offshore|working days|lob|delivery manager|dm name|project location|project-wise|location-wise)\b",
     "meeting": r"\b(decisions?|tasks?|deadlines?|owner|recording|summar(?:y|ize|ise)|pending)\b",
+    "feedback": r"\b(decision|action item|task|owner|deadline|recording|summary|pending)\b",
 }
 
 
@@ -42,6 +44,7 @@ Modules:
 - hierarchy: organization chart (employee names, designation, manager, who reports to whom, location, joining date, email)
 - odc: ODC tracker (ODC working days, ODC roster, project, PM, delivery manager)
 - meeting: meeting notes (summaries, transcripts, decisions, action items/tasks, owners, deadlines)
+- feedback: monthly mentor feedback, performance reviews, employee appraisal notes and feedback history
 
 Rules:
 - Select every module needed.
@@ -83,9 +86,17 @@ def route_question(question: str, employee_ids: list[str] | None = None) -> list
             if not chosen:
                 chosen = {"attendance", "hierarchy", "odc"}
     else:
-        llm = _llm_modules(question)
-        chosen = strong | (llm if llm is not None else broad)
-        if not chosen and re.search(r"\b(employees?|staff|people|everyone)\b", question, re.I):
-            chosen = {"attendance", "hierarchy", "odc"}
+        strong = _match(STRONG, question)
+        broad = _match(BROAD, question)
+
+        # Strong keywords identify the requested domain unambiguously.
+        # Do not ask the local model to expand them into unrelated modules.
+        if strong:
+            chosen = strong
+        else:
+            llm = _llm_modules(question)
+            chosen = broad | (llm if llm is not None else set())
+            if not chosen and re.search(r"\b(employees?|staff|people|everyone)\b", question, re.I):
+                chosen = {"attendance", "hierarchy", "odc"}
 
     return [module for module in VALID if module in chosen]

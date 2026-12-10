@@ -4,7 +4,7 @@ const STATUS_CLASS = {
   Present: 'badge-present',
   Absent: 'badge-absent',
   WFH: 'badge-wfh',
-  Leave: 'badge-leave',
+  'Leave': 'badge-leave',
   'Half Day': 'badge-halfday',
   'Sick leave': 'badge-sick-leave',
   'Public Holiday': 'badge-public-holiday',
@@ -12,6 +12,7 @@ const STATUS_CLASS = {
   'Earned Leave': 'badge-earned-leave',
   'Compensatory Leave': 'badge-compensatory-leave',
   'Optional Holiday': 'badge-optional-holiday',
+  'Client Location': 'badge-client-location',
 }
 
 export default function StatusBadge({ status }) {

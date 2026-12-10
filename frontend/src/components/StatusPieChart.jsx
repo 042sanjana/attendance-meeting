@@ -13,6 +13,7 @@ const COLOR_MAP = {
   'Earned Leave': '#9333ea',
   'Compensatory Leave': '#0d9488',
   'Optional Holiday': '#ca8a04',
+  'Client Location': '#ea580c',
 }
 
 export default function StatusPieChart({ data, loading }) {

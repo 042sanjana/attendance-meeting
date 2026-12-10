@@ -8,6 +8,7 @@ const starters = [
   'Who is absent today?',
   'Show pending meeting tasks',
   'Give me an ODC summary',
+  'Summarize employee feedback performance',
 ]
 
 export default function ChatbotWidget() {

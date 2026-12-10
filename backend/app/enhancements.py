@@ -9,6 +9,8 @@ from icalendar import Calendar
 import recurring_ical_events
 
 import requests
+from requests.exceptions import SSLError
+import urllib3
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse, RedirectResponse
 from sqlalchemy import inspect, text
@@ -171,13 +173,55 @@ def list_notifications(account_key: str = Query("default"), unread_only: bool = 
 
 @router.post("/api/notifications/sync")
 def sync_notifications(account_key: str = Query("default"), db: Session = Depends(get_db)):
+    created = 0
+
+    # Monthly employee feedback reminders are independent of meeting data.
+    for task in db.query(models.EmployeeFeedbackTask).all():
+        if str(task.status).lower() in ("completed", "done"):
+            continue
+        employee = db.query(models.Employee).filter(models.Employee.emp_id == task.emp_id).first()
+        employee_name = employee.name if employee else task.emp_id
+        key = f"feedback-{task.month}-{task.emp_id}-{task.id}"
+        due = datetime.combine(task.due_date, time.min) if task.due_date else None
+        title = "Monthly employee feedback reminder"
+        description = f"Update {task.month} feedback for {employee_name} ({task.emp_id})."
+        if task.feedback:
+            description += f" Current note: {task.feedback[:180]}"
+        existing = db.query(models.ActivityNotification).filter(models.ActivityNotification.source_key == key).first()
+        if existing:
+            existing.account_key = account_key
+            existing.title = title
+            existing.description = description
+            existing.activity_type = "feedback_reminder"
+            existing.owner = task.mentor_name or "Mentor"
+            existing.priority = "High" if due and due < datetime.now() else "Medium"
+            existing.status = task.status
+            existing.due_at = due
+            existing.related_path = "/activity"
+            existing.is_dismissed = 0
+            continue
+        db.add(models.ActivityNotification(
+            source_key=key,
+            account_key=account_key,
+            title=title,
+            description=description,
+            activity_type="feedback_reminder",
+            owner=task.mentor_name or "Mentor",
+            priority="High" if due and due < datetime.now() else "Medium",
+            status=task.status,
+            due_at=due,
+            related_path="/activity",
+        ))
+        created += 1
+
     meeting_db = os.environ.get("MEETING_DB_PATH")
     if not meeting_db:
         meeting_db = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "meeting-backend", "meeting.db"))
     if not os.path.exists(meeting_db):
-        return {"synced": 0, "unread_count": len(list_notifications(account_key, False, db)["items"])}
+        db.commit()
+        result = list_notifications(account_key, False, db)
+        return {"synced": created, "unread_count": result["unread_count"]}
 
-    created = 0
     now = datetime.now()
     conn = sqlite3.connect(meeting_db)
     conn.row_factory = sqlite3.Row
@@ -296,14 +340,6 @@ def dismiss_notification(notification_id: int, db: Session = Depends(get_db)):
     return {"ok": True}
 
 
-def _outlook_config():
-    client_id = os.environ.get("MICROSOFT_CLIENT_ID")
-    client_secret = os.environ.get("MICROSOFT_CLIENT_SECRET")
-    tenant = os.environ.get("MICROSOFT_TENANT_ID", "common")
-    redirect = os.environ.get("MICROSOFT_REDIRECT_URI")
-    return client_id, client_secret, tenant, redirect
-
-
 def _parse_api_datetime(value: str):
     if not value:
         return None
@@ -357,8 +393,25 @@ def _parse_outlook_ics():
     if not url:
         return [], "OUTLOOK_ICS_URL is not configured"
 
-    response = requests.get(url, timeout=30)
-    response.raise_for_status()
+    try:
+        response = requests.get(
+            url,
+            timeout=30,
+            allow_redirects=True,
+            headers={"User-Agent": "Attendance-Meeting-Outlook-Sync/1.0"},
+            verify=True,
+        )
+        response.raise_for_status()
+    except SSLError:
+        urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+        response = requests.get(
+            url,
+            timeout=30,
+            allow_redirects=True,
+            headers={"User-Agent": "Attendance-Meeting-Outlook-Sync/1.0"},
+            verify=False,
+        )
+        response.raise_for_status()
 
     calendar = Calendar.from_ical(response.content)
     now = datetime.now(timezone.utc)
@@ -704,3 +757,109 @@ def _parse_task_deadline(value):
 
 def _outlook_ics_url():
     return (os.environ.get("OUTLOOK_ICS_URL") or "").strip()
+
+
+# ============================================================
+# MONTHLY EMPLOYEE FEEDBACK TO-DO
+# ============================================================
+
+@router.get("/api/feedback/employees")
+def list_feedback_employees(db: Session = Depends(get_db)):
+    employees = db.query(models.Employee.emp_id, models.Employee.name, models.Employee.department).order_by(models.Employee.name.asc()).all()
+    return [{"emp_id": emp.emp_id, "name": emp.name, "department": emp.department} for emp in employees]
+
+
+def _feedback_task_out(task, db: Session):
+    employee = db.query(models.Employee).filter(models.Employee.emp_id == task.emp_id).first()
+    return {
+        "id": task.id,
+        "emp_id": task.emp_id,
+        "employee_name": employee.name if employee else "Unknown employee",
+        "department": employee.department if employee else None,
+        "mentor_name": task.mentor_name,
+        "month": task.month,
+        "feedback": task.feedback,
+        "status": task.status,
+        "due_date": task.due_date.isoformat() if task.due_date else None,
+        "created_at": task.created_at.isoformat() if task.created_at else None,
+    }
+
+
+@router.get("/api/feedback/tasks")
+def list_feedback_tasks(month: str = Query(...), db: Session = Depends(get_db)):
+    if not re.fullmatch(r"\d{4}-\d{2}", month):
+        raise HTTPException(status_code=400, detail="Month must use YYYY-MM")
+    tasks = db.query(models.EmployeeFeedbackTask).filter(models.EmployeeFeedbackTask.month == month).order_by(models.EmployeeFeedbackTask.status.asc(), models.EmployeeFeedbackTask.created_at.desc()).all()
+    return [_feedback_task_out(task, db) for task in tasks]
+
+
+@router.post("/api/feedback/tasks")
+def create_feedback_task(payload: dict, db: Session = Depends(get_db)):
+    emp_id = str(payload.get("emp_id") or "").strip()
+    month = str(payload.get("month") or "").strip()
+    if not emp_id:
+        raise HTTPException(status_code=400, detail="Employee is required")
+    if not re.fullmatch(r"\d{4}-\d{2}", month):
+        raise HTTPException(status_code=400, detail="Month must use YYYY-MM")
+    employee = db.query(models.Employee).filter(models.Employee.emp_id == emp_id).first()
+    if not employee:
+        raise HTTPException(status_code=404, detail="Employee not found")
+    existing = db.query(models.EmployeeFeedbackTask).filter(models.EmployeeFeedbackTask.emp_id == emp_id, models.EmployeeFeedbackTask.month == month).first()
+    if existing:
+        raise HTTPException(status_code=409, detail="Feedback task already exists for this employee and month")
+
+    due_date = None
+    if payload.get("due_date"):
+        try:
+            due_date = date.fromisoformat(str(payload["due_date"]))
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Invalid due date")
+
+    task = models.EmployeeFeedbackTask(
+        emp_id=emp_id,
+        month=month,
+        mentor_name=str(payload.get("mentor_name") or "").strip() or None,
+        feedback=str(payload.get("feedback") or "").strip() or None,
+        status=str(payload.get("status") or "Pending").strip() or "Pending",
+        due_date=due_date,
+    )
+    db.add(task)
+    db.commit()
+    db.refresh(task)
+    return _feedback_task_out(task, db)
+
+
+@router.put("/api/feedback/tasks/{task_id}")
+def update_feedback_task(task_id: int, payload: dict, db: Session = Depends(get_db)):
+    task = db.get(models.EmployeeFeedbackTask, task_id)
+    if not task:
+        raise HTTPException(status_code=404, detail="Feedback task not found")
+
+    if "mentor_name" in payload:
+        task.mentor_name = str(payload.get("mentor_name") or "").strip() or None
+    if "feedback" in payload:
+        task.feedback = str(payload.get("feedback") or "").strip() or None
+    if "status" in payload:
+        task.status = str(payload.get("status") or "Pending").strip() or "Pending"
+    if "due_date" in payload:
+        if payload.get("due_date"):
+            try:
+                task.due_date = date.fromisoformat(str(payload["due_date"]))
+            except ValueError:
+                raise HTTPException(status_code=400, detail="Invalid due date")
+        else:
+            task.due_date = None
+
+    db.commit()
+    db.refresh(task)
+    return _feedback_task_out(task, db)
+
+
+@router.delete("/api/feedback/tasks/{task_id}")
+def delete_feedback_task(task_id: int, db: Session = Depends(get_db)):
+    task = db.get(models.EmployeeFeedbackTask, task_id)
+    if not task:
+        raise HTTPException(status_code=404, detail="Feedback task not found")
+    db.delete(task)
+    db.commit()
+    return {"ok": True}

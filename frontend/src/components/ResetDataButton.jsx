@@ -19,6 +19,7 @@ export default function ResetDataButton({
 
     try {
       await resetAllData()
+      window.dispatchEvent(new Event('hierarchyChanged'))
 
       setOpen(false)
 
@@ -55,8 +56,8 @@ export default function ResetDataButton({
 
       {open && (
         <ConfirmDialog
-          title="Reset all attendance data?"
-          message="This permanently deletes every employee, every attendance record, and the upload history — giving you a completely fresh, empty dashboard. This cannot be undone."
+          title="Reset all attendance and hierarchy data?"
+          message="This permanently deletes every employee, every attendance record, all hierarchy records, and the upload history — giving you a completely fresh, empty dashboard. This cannot be undone."
           confirmLabel="Reset Everything"
           busy={busy}
           onConfirm={confirm}

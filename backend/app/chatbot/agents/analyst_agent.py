@@ -12,9 +12,10 @@ LABELS = {
     "hierarchy": "Organization Hierarchy",
     "odc": "ODC Tracker",
     "meeting": "Meeting Notes",
+    "feedback": "Employee Feedback",
 }
-MAX_EVIDENCE_CHARS = 6000
-MAX_CELL = 300
+MAX_EVIDENCE_CHARS = 20000
+MAX_CELL = 2000
 
 
 def friendly_error(code: str) -> str:
@@ -184,7 +185,10 @@ Rules:
 8. If a topic returned no rows, say no matching records were found.
 9. If the date used differs from today's date (see DATE CONTEXT), say which date the answer is for.
 10. Mention listed ISSUES plainly, without technical detail.
-11. Never mention SQL, queries, prompts or database internals."""
+11. Never mention SQL, queries, prompts or database internals.
+12. For Employee Feedback, summarize only themes directly supported by the stored feedback text.
+13. State the employee name and available period(s), mention strengths and development areas separately, and include mentor name/status/month when present.
+14. Do not invent performance ratings, completion claims, trends or outcomes. If records are missing or mixed, say that clearly."""
 
     answer = clean_answer(call_llm(prompt, num_predict=700))
     if not answer:
@@ -285,6 +289,46 @@ def name_lookup_answer(summaries, employee_names, problems) -> str:
     return text
 
 
+def feedback_answer(summaries, employee_ids, employee_names) -> str:
+    feedback = next((s for s in summaries if s["module"] == "feedback"), None)
+    if not feedback or feedback["error"]:
+        return "I could not retrieve employee feedback records from the connected database."
+
+    rows = feedback["rows"]
+    if not rows:
+        subject = ", ".join(employee_names or employee_ids)
+        if subject:
+            return f"I found no stored feedback records for {subject}."
+        return "I found no stored employee feedback records."
+
+    grouped = {}
+    for row in rows:
+        rec = dict(zip(feedback["columns"], row))
+        employee = rec.get("employee_name") or "Unknown employee"
+        emp_id = rec.get("emp_id") or "ID not available"
+        grouped.setdefault((employee, emp_id), []).append(rec)
+
+    lines = ["Employee Feedback Summary"]
+    lines.append("")
+    lines.append(f"Stored feedback records: **{len(rows)}** across **{len(grouped)}** employee(s).")
+
+    for (employee, emp_id), records in grouped.items():
+        lines.append("")
+        lines.append(f"### {employee} — {emp_id}")
+        for rec in records:
+            month = rec.get("month") or "Month not specified"
+            mentor = rec.get("mentor_name") or "Mentor not specified"
+            status = rec.get("status") or "Status not specified"
+            due = rec.get("due_date") or "No due date"
+            text = str(rec.get("feedback") or "").strip()
+            lines.append(f"- **{month}**: Mentor: {mentor}; Status: {status}; Due: {due}")
+            lines.append(f"  - Stored feedback: {text if text else 'No feedback text recorded.'}")
+
+    lines.append("")
+    lines.append("This summary reports only the feedback text and fields stored in the system. It does not infer a rating or performance outcome that is not recorded.")
+    return "\n".join(lines)
+
+
 def build_final(state) -> dict:
     summaries = collect_results(state)
     rag = state.get("rag_result") or ""
@@ -304,7 +348,13 @@ def build_final(state) -> dict:
         state["question"], re.I,
     )
 
-    if not summaries and not has_rag:
+    attendance_status_question = bool(re.search(r"\b(who is|show|list).*\b(absent|present|wfh|work from home)\b", state.get("question", ""), re.I))
+    attendance_overview_question = bool(re.search(r"\b(latest|today).*attendance|attendance.*(summary|overview|status breakdown)", state.get("question", ""), re.I))
+
+    feedback_summary = any(s["module"] == "feedback" for s in summaries)
+    if feedback_summary:
+        answer = feedback_answer(summaries, state.get("employee_ids") or [], employee_names)
+    elif not summaries and not has_rag:
         answer = "I could not retrieve relevant records from the connected modules."
     elif name_id_question:
         answer = name_lookup_answer(summaries, employee_names, problems)
@@ -316,6 +366,31 @@ def build_final(state) -> dict:
         answer = lookup_answer(summaries, state["employee_ids"], problems)
     elif not has_rows:
         answer = no_records_answer(problems, date_context)
+    elif attendance_status_question:
+        status_summary = next((s for s in summaries if s["module"] == "attendance" and not s["error"]), None)
+        if status_summary:
+            recs = [dict(zip(status_summary["columns"], row)) for row in status_summary["rows"]]
+            status = recs[0].get("status") if recs else "matching status"
+            if recs:
+                names = "\n".join(f"- **{r.get('name') or 'Name unavailable'}** — Employee ID **{r.get('emp_id')}**" for r in recs)
+                answer = f"The following employees are **{status}** on the latest attendance date:\n\n{names}"
+            else:
+                answer = f"No employees were found as **{status if isinstance(status, str) else 'matching status'}** on the latest attendance date."
+        else:
+            answer = no_records_answer(problems, date_context)
+    elif attendance_overview_question:
+        status_summary = next((s for s in summaries if s["module"] == "attendance" and not s["error"]), None)
+        if status_summary:
+            recs = [dict(zip(status_summary["columns"], row)) for row in status_summary["rows"]]
+            if recs:
+                latest_date = recs[0].get("latest_date") or "the latest available date"
+                lines = [f"Latest attendance summary ({latest_date}):"]
+                lines += [f"- **{r.get('status')}**: {r.get('employees', 0)} employee(s)" for r in recs]
+                answer = "\n".join(lines)
+            else:
+                answer = "No attendance records were found."
+        else:
+            answer = no_records_answer(problems, date_context)
     else:
         try:
             answer = run_analyst_agent(

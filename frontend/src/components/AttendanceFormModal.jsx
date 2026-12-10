@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react'
 import { X, Loader2, CalendarPlus, CalendarCog } from 'lucide-react'
 import { createAttendance, updateAttendance } from '../api.js'
 
-const STATUS_OPTIONS = ['Present', 'Absent', 'WFH', 'Leave', 'Half Day','Sick leave','Public Holiday','Weekly Holiday']
+const STATUS_OPTIONS = ['Present', 'Absent', 'WFH', 'Client Location', 'Leave', 'Half Day','Sick leave','Public Holiday','Weekly Holiday']
 
 export default function AttendanceFormModal({ empId, record, onClose, onSuccess }) {
   const isEdit = Boolean(record)
@@ -86,7 +86,14 @@ export default function AttendanceFormModal({ empId, record, onClose, onSuccess 
             </div>
             <div className="form-field">
               <label>Status</label>
-              <select className="form-input" value={status} onChange={(e) => setStatus(e.target.value)}>
+              <select className="form-input" value={status} onChange={(e) => {
+                const nextStatus = e.target.value
+                setStatus(nextStatus)
+                if (nextStatus === 'Client Location') {
+                  setCheckIn('')
+                  setCheckOut('')
+                }
+              }}>
                 {STATUS_OPTIONS.map((s) => <option key={s} value={s}>{s}</option>)}
               </select>
             </div>
@@ -95,11 +102,11 @@ export default function AttendanceFormModal({ empId, record, onClose, onSuccess 
           <div className="form-row">
             <div className="form-field">
               <label>Check In</label>
-              <input type="time" className="form-input" value={checkIn} onChange={(e) => setCheckIn(e.target.value)} />
+              <input type="time" className="form-input" value={checkIn} disabled={status === 'Client Location'} onChange={(e) => setCheckIn(e.target.value)} />
             </div>
             <div className="form-field">
               <label>Check Out</label>
-              <input type="time" className="form-input" value={checkOut} onChange={(e) => setCheckOut(e.target.value)} />
+              <input type="time" className="form-input" value={checkOut} disabled={status === 'Client Location'} onChange={(e) => setCheckOut(e.target.value)} />
             </div>
           </div>
 

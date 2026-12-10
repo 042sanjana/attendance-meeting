@@ -17,3 +17,4 @@ class ChatState(TypedDict, total=False):
     answer: str
     tables: list[dict[str, Any]]
     error: str
+    feedback_result: dict[str, Any]

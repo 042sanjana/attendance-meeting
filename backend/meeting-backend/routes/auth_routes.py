@@ -2,6 +2,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 import sqlite3
 from pathlib import Path
+import bcrypt
 
 from security import create_access_token
 
@@ -45,13 +46,11 @@ def register_user(data: RegisterRequest):
     cursor = conn.cursor()
 
     cursor.execute(
-        "SELECT * FROM users WHERE lower(email)=?",
+        "SELECT id FROM users WHERE lower(email)=?",
         (normalized_email,)
     )
 
-    existing = cursor.fetchone()
-
-    if existing:
+    if cursor.fetchone():
 
         conn.close()
 
@@ -60,19 +59,26 @@ def register_user(data: RegisterRequest):
             detail="Email already registered"
         )
 
+    hashed_password = bcrypt.hashpw(
+        data.password.encode("utf-8"),
+        bcrypt.gensalt()
+    ).decode("utf-8")
+
     cursor.execute(
         """
         INSERT INTO users(
             name,
             email,
-            password
+            password,
+            password_hash
         )
-        VALUES(?,?,?)
+        VALUES(?,?,?,?)
         """,
         (
             data.name.strip(),
             normalized_email,
-            data.password
+            None,
+            hashed_password
         )
     )
 
@@ -81,20 +87,14 @@ def register_user(data: RegisterRequest):
     conn.commit()
     conn.close()
 
-    token = create_access_token(
-        {
-            "user_id": user_id
-        }
-    )
-
     return {
-        "access_token": token,
+        "access_token": None,
         "user": {
             "id": user_id,
             "name": data.name.strip(),
             "email": normalized_email
         },
-        "message": "Registration successful"
+        "message": "Registration successful. You can now login."
     }
 
 
@@ -115,14 +115,13 @@ def login_user(data: LoginRequest):
         SELECT
             id,
             name,
-            email
+            email,
+            password_hash
         FROM users
         WHERE lower(email)=?
-        AND password=?
         """,
         (
             normalized_email,
-            data.password
         )
     )
 
@@ -132,6 +131,23 @@ def login_user(data: LoginRequest):
 
     if not user:
 
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid credentials"
+        )
+
+    password_hash = user[3]
+    password_valid = False
+    if password_hash:
+        try:
+            password_valid = bcrypt.checkpw(
+                data.password.encode("utf-8"),
+                password_hash.encode("utf-8")
+            )
+        except ValueError:
+            password_valid = False
+
+    if not password_valid:
         raise HTTPException(
             status_code=401,
             detail="Invalid credentials"

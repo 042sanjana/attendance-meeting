@@ -1,5 +1,5 @@
 import React from 'react'
-import { Users, CheckCircle2, Home, XCircle, CalendarClock } from 'lucide-react'
+import { Users, CheckCircle2, Home, XCircle, CalendarClock, MapPin } from 'lucide-react'
 
 const CARDS = [
   { key: 'total_employees', label: 'Total Employees', icon: Users, accent: 'blue' },
@@ -7,6 +7,7 @@ const CARDS = [
   { key: 'wfh', label: 'Work From Home', icon: Home, accent: 'purple' },
   { key: 'absent', label: 'Absent', icon: XCircle, accent: 'red' },
   { key: 'leave', label: 'On Leave', icon: CalendarClock, accent: 'amber' },
+  { key: 'client_location', label: 'Client Location', icon: MapPin, accent: 'amber' },
 ]
 
 export default function SummaryCards({ summary, loading }) {

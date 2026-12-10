@@ -40,6 +40,10 @@ VALID_STATUSES = {
     "workfromhome": "WFH",
     "workingfromhome": "WFH",
 
+    "clientlocation": "Client Location",
+    "clientsite": "Client Location",
+    "atclientlocation": "Client Location",
+
     "leave": "Leave",
     "l": "Leave",
     "onleave": "Leave",
@@ -261,7 +265,11 @@ def _load_attendance_excel(file_bytes):
             engine="openpyxl"
         )
 
-        for sheet_name in workbook.sheet_names:
+        sheet_names = list(workbook.sheet_names)
+        if "Attendance" in sheet_names:
+            sheet_names = ["Attendance"] + [name for name in sheet_names if name != "Attendance"]
+
+        for sheet_name in sheet_names:
 
             raw = pd.read_excel(
                 workbook,
@@ -349,10 +357,19 @@ def _parse_date(value):
     if isinstance(value, date_cls):
         return value
 
+    text = str(value).strip()
+
+    # ISO strings exported from the database must remain YYYY-MM-DD.
+    try:
+        if re.fullmatch(r"\d{4}-\d{2}-\d{2}", text):
+            return datetime.strptime(text, "%Y-%m-%d").date()
+    except (TypeError, ValueError, OverflowError):
+        pass
+
     try:
 
         parsed = pd.to_datetime(
-            str(value).strip(),
+            text,
             dayfirst=True,
             errors="coerce"
         )
@@ -633,8 +650,8 @@ def process_excel_file(
 
             emp_id = str(raw_emp_id).strip()
 
-            if re.fullmatch(r"\d+\.0", emp_id):
-                emp_id = emp_id[:-2]
+            if isinstance(raw_emp_id, float) and raw_emp_id.is_integer():
+                emp_id = str(int(raw_emp_id))
 
             # ---------------------------------------------
             # VALIDATE EMPLOYEE NAME

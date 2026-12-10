@@ -1,7 +1,7 @@
 import axios from 'axios'
 
 
-// Vite proxies /api to http://localhost:8000
+// Vite proxies /api to http://127.0.0.1:8002
 const api = axios.create({
   baseURL: '/api',
   timeout: 30000,
@@ -145,5 +145,14 @@ export const downloadEmployeeReport = (empId, startDate, endDate) => {
   if (endDate) params.end_date = endDate
   return api.get(`/employees/${encodeURIComponent(empId)}/report/pdf`, { params, responseType: 'blob' })
 }
+
+// ============================================================
+// Monthly employee feedback tasks
+// ============================================================
+export const getFeedbackEmployees = () => api.get('/feedback/employees')
+export const getFeedbackTasks = (month) => api.get('/feedback/tasks', { params: { month } })
+export const createFeedbackTask = (data) => api.post('/feedback/tasks', data)
+export const updateFeedbackTask = (taskId, data) => api.put(`/feedback/tasks/${taskId}`, data)
+export const deleteFeedbackTask = (taskId) => api.delete(`/feedback/tasks/${taskId}`)
 
 export default api

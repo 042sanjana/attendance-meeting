@@ -1,31 +1,31 @@
+import os
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from dotenv import load_dotenv
 from jose import JWTError, jwt
-
 from fastapi import (
     Depends,
     HTTPException,
     status
 )
-
 from fastapi.security import (
     HTTPBearer,
     HTTPAuthorizationCredentials
 )
-
 import sqlite3
 
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+load_dotenv(PROJECT_ROOT / ".env", override=False)
 
-SECRET_KEY = "my_super_secret_key_12345"
-
+SECRET_KEY = (os.getenv("JWT_SECRET") or "").strip()
 ALGORITHM = "HS256"
-
 ACCESS_TOKEN_EXPIRE_MINUTES = 60
 
+if not SECRET_KEY:
+    raise RuntimeError("JWT_SECRET is not configured")
 
 security = HTTPBearer()
-
 MEETING_DB = Path(__file__).resolve().parent / "meeting.db"
 
 # ==========================
@@ -92,32 +92,19 @@ def get_current_user(
 
         cursor.execute(
             """
-            SELECT
-                id,
-                name,
-                email
+            SELECT id, name, email
             FROM users
             WHERE id=?
             """,
-            (user_id,)
+            (user_id,),
         )
-
-        user =cursor.fetchone()
-
+        user = cursor.fetchone()
         conn.close()
 
         if not user:
+            raise HTTPException(status_code=401, detail="User not found")
 
-            raise HTTPException(
-                status_code=401,
-                detail="User not found"
-            )
-
-        return {
-            "id": user[0],
-            "name": user[1],
-            "email": user[2]
-        }
+        return {"id": user[0], "name": user[1], "email": user[2]}
 
     except JWTError:
 

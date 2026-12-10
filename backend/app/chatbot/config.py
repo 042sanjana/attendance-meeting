@@ -6,6 +6,17 @@ from pathlib import Path
 log = logging.getLogger(__name__)
 
 BACKEND_DIR = Path(__file__).resolve().parents[2]
+PROJECT_ROOT = BACKEND_DIR.parent
+
+
+def _resolve_database_path(value: str | None, fallback: Path) -> str:
+    if not value:
+        return str(fallback.resolve())
+    path = Path(value).expanduser()
+    if not path.is_absolute():
+        path = PROJECT_ROOT / path
+    return str(path.resolve())
+
 
 OLLAMA_BASE_URL = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434")
 OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "gemma3-local:latest")
@@ -13,15 +24,15 @@ OLLAMA_TIMEOUT = int(os.getenv("OLLAMA_TIMEOUT", "180"))
 OLLAMA_NUM_CTX = int(os.getenv("OLLAMA_NUM_CTX", "4096"))
 
 # Attendance database (also holds the ODC tables)
-ATTENDANCE_DB = os.getenv("ATTENDANCE_DB")
-if not ATTENDANCE_DB:
-    try:
-        from app.database import DB_PATH
-        ATTENDANCE_DB = str(DB_PATH)
-    except Exception:
-        ATTENDANCE_DB = str(BACKEND_DIR / "attendance.db")
+ATTENDANCE_DB = _resolve_database_path(
+    os.getenv("ATTENDANCE_DB"),
+    BACKEND_DIR / "attendance.db",
+)
 
-HIERARCHY_DB = os.getenv("HIERARCHY_DB", str(BACKEND_DIR / "organization_hierarchy.db"))
+HIERARCHY_DB = _resolve_database_path(
+    os.getenv("HIERARCHY_DB"),
+    BACKEND_DIR / "organization_hierarchy.db",
+)
 
 _SKIP_DIRS = {"node_modules", ".git", ".venv", "venv", "env", "__pycache__",
               "site-packages", "dist", "build", ".idea", ".vscode"}
@@ -70,7 +81,10 @@ def _find_meeting_db() -> str:
     return str(chosen)
 
 
-MEETING_DB = os.getenv("MEETING_DB_PATH") or str(BACKEND_DIR / "meeting-backend" / "meeting.db")
+MEETING_DB = _resolve_database_path(
+    os.getenv("MEETING_DB_PATH"),
+    BACKEND_DIR / "meeting-backend" / "meeting.db",
+)
 
 # ODC data is stored in the attendance database
 ODC_DB = ATTENDANCE_DB

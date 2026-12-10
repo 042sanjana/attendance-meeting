@@ -107,6 +107,7 @@ export default function EmployeeTable({
               <th>Present</th>
               <th>Absent</th>
               <th>WFH</th>
+              <th>Client Location</th>
               <th>Total Records</th>
               <th>Actions</th>
             </tr>
@@ -114,11 +115,11 @@ export default function EmployeeTable({
           <tbody>
             {loading ? (
               <tr>
-                <td colSpan={8} className="empty-row">Loading employees…</td>
+                <td colSpan={9} className="empty-row">Loading employees…</td>
               </tr>
             ) : employees.length === 0 ? (
               <tr>
-                <td colSpan={8} className="empty-row">
+                <td colSpan={9} className="empty-row">
                   No employees found. Try adjusting your search, or click "Add Employee" / upload an Excel file.
                 </td>
               </tr>
@@ -135,6 +136,7 @@ export default function EmployeeTable({
                   <td>{emp.present_count}</td>
                   <td>{emp.absent_count}</td>
                   <td>{emp.wfh_count}</td>
+                  <td>{emp.client_location_count || 0}</td>
                   <td>{emp.total_records}</td>
                   <td className="row-actions">
                     <button className="icon-btn sm" title="Edit" onClick={(e) => openEdit(emp, e)}>

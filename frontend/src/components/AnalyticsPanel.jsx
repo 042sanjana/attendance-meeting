@@ -27,6 +27,7 @@ const STATUS_COLORS = {
   Present: '#16a34a',
   Absent: '#dc2626',
   WFH: '#7c3aed',
+  'Client Location': '#ea580c',
   Leave: '#d97706',
   'Half Day': '#0891b2',
   'Casual/Sick leave': '#e11d48',

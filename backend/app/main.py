@@ -13,6 +13,8 @@ from .organization_hierarchy import router as organization_hierarchy_router
 from app.chatbot.router import router as chatbot_router
 from pathlib import Path
 from dotenv import load_dotenv
+import io
+import pandas as pd
 
 from fastapi import (
     FastAPI,
@@ -79,6 +81,9 @@ def on_startup():
     if RESET_ON_STARTUP:
         models.Base.metadata.drop_all(bind=engine)
 
+        from . import organization_hierarchy
+        organization_hierarchy.clear_database()
+
     models.Base.metadata.create_all(bind=engine)
 
     ensure_enhancement_schema()  # Run the backward-compatible schema migration
@@ -119,6 +124,8 @@ async def upload_attendance_file(
     file: UploadFile = File(...),
     db: Session = Depends(get_db),
 ):
+    from . import organization_hierarchy as hierarchy_module
+
     filename = file.filename or ""
 
     if not filename.lower().endswith(ALLOWED_EXTENSIONS):
@@ -145,25 +152,39 @@ async def upload_attendance_file(
         )
 
     try:
-        log = process_excel_file(
-            db,
-            filename,
-            file_bytes,
-        )
+        hierarchy_result = {"present": False, "records": [], "row_count": 0, "errors": []}
 
+        attendance_ids = _extract_attendance_ids(file_bytes)
+        hierarchy_result = hierarchy_module.validate_hierarchy_sheet(file_bytes, expected_ids=attendance_ids or None)
+        if hierarchy_result["errors"]:
+            reasons = "; ".join(error["reason"] for error in hierarchy_result["errors"])
+            raise HTTPException(
+                status_code=422,
+                detail="Hierarchy validation failed; attendance and hierarchy were not changed. " + reasons,
+            )
+
+        log = process_excel_file(db, filename, file_bytes)
+
+        if hierarchy_result["present"]:
+            hierarchy_module.replace_hierarchy_records(hierarchy_result["records"])
+        else:
+            hierarchy_module.clear_database()
+
+        try:
+            from app.chatbot.tools.schema_discovery import invalidate_cache
+            invalidate_cache()
+        except Exception:
+            pass
+
+    except HTTPException:
+        db.rollback()
+        raise
     except ValueError as exc:
-        raise HTTPException(
-            status_code=422,
-            detail=str(exc),
-        )
-
+        db.rollback()
+        raise HTTPException(status_code=422, detail=str(exc))
     except Exception as exc:
         db.rollback()
-
-        raise HTTPException(
-            status_code=500,
-            detail=f"Failed to process file: {exc}",
-        )
+        raise HTTPException(status_code=500, detail=f"Failed to process file: {exc}")
 
     return schemas.UploadResult(
         filename=log.filename,
@@ -178,6 +199,10 @@ async def upload_attendance_file(
         ],
         preview_inserted=log.preview_inserted,
         preview_updated=log.preview_updated,
+        hierarchy_present=hierarchy_result["present"],
+        hierarchy_rows=hierarchy_result["row_count"] if hierarchy_result["present"] else 0,
+        hierarchy_inserted=hierarchy_result["row_count"] if hierarchy_result["present"] else 0,
+        hierarchy_errors=[schemas.UploadRowError(**error) for error in hierarchy_result["errors"]],
     )
 
 
@@ -210,11 +235,21 @@ def _perform_reset(db: Session):
 
     db.commit()
 
+    from . import organization_hierarchy
+    deleted_hierarchy = organization_hierarchy.clear_database()
+
+    try:
+        from app.chatbot.tools.schema_discovery import invalidate_cache
+        invalidate_cache()
+    except Exception:
+        pass
+
     return {
-        "message": "All data has been reset. The dashboard is now empty.",
+        "message": "All attendance and hierarchy data has been reset. The dashboard is now empty.",
         "deleted_attendance": deleted_attendance,
         "deleted_employees": deleted_employees,
         "deleted_upload_logs": deleted_logs,
+        "deleted_hierarchy": deleted_hierarchy,
     }
 
 
@@ -360,6 +395,7 @@ def get_summary(
         present=counts["Present"],
         absent=counts["Absent"],
         wfh=counts["WFH"],
+        client_location=counts["Client Location"],
         leave=counts["Leave"],
         half_day=counts["Half Day"],
         date=(
@@ -443,6 +479,7 @@ def get_chart_data(
         "Earned Leave": "earned_leave",
         "Compensatory Leave": "compensatory_leave",
         "Optional Holiday": "optional_holiday",
+        "Client Location": "client_location",
     }
 
     for record_date, status, count in rows:
@@ -642,6 +679,11 @@ def list_employees(
                     1
                     for record in records
                     if record.status == "WFH"
+                ),
+                client_location_count=sum(
+                    1
+                    for record in records
+                    if record.status == "Client Location"
                 ),
                 leave_count=sum(
                     1
@@ -946,6 +988,9 @@ def create_attendance(
 
     _validate_status(payload.status)
 
+    check_in = None if payload.status == "Client Location" else payload.check_in
+    check_out = None if payload.status == "Client Location" else payload.check_out
+
     existing = (
         db.query(models.Attendance)
         .filter(
@@ -971,8 +1016,8 @@ def create_attendance(
         emp_id=payload.emp_id,
         date=payload.date,
         status=payload.status,
-        check_in=payload.check_in,
-        check_out=payload.check_out,
+        check_in=check_in,
+        check_out=check_out,
         comments=payload.comments,
     )
 
@@ -1027,6 +1072,10 @@ def update_attendance(
         _validate_status(
             updates["status"]
         )
+
+    if "status" in updates and updates["status"] == "Client Location":
+        updates["check_in"] = None
+        updates["check_out"] = None
 
     new_date = updates.get(
         "date",
@@ -1117,3 +1166,29 @@ def delete_attendance(
 # ODC Tracker is a separate module with isolated tables and API routes.
 from .odc_tracker import router as odc_router
 app.include_router(odc_router)
+
+def _extract_attendance_ids(file_bytes: bytes) -> set[str]:
+    excel = pd.ExcelFile(io.BytesIO(file_bytes), engine="openpyxl")
+    if "Attendance" not in excel.sheet_names:
+        return set()
+    df = pd.read_excel(excel, sheet_name="Attendance", dtype=str)
+    df.columns = [str(column).strip() for column in df.columns]
+
+    def norm(value: str) -> str:
+        return ''.join(character for character in str(value).lower() if character.isalnum())
+
+    id_column = next((column for column in df.columns if norm(column) in ("empno", "empid", "employeeid", "employeenumber", "employeeidno", "employeenumber")), None)
+    if not id_column:
+        return set()
+
+    ids = set()
+    for value in df[id_column].dropna():
+        emp_id = str(value).strip()
+        if emp_id.endswith(".0"):
+            try:
+                emp_id = str(int(float(emp_id)))
+            except ValueError:
+                pass
+        if emp_id:
+            ids.add(emp_id)
+    return ids

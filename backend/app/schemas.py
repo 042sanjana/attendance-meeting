@@ -42,6 +42,7 @@ class EmployeeWithStats(EmployeeOut):
     present_count: int = 0
     absent_count: int = 0
     wfh_count: int = 0
+    client_location_count: int = 0
     leave_count: int = 0
     total_records: int = 0
 
@@ -55,12 +56,13 @@ class SummaryOut(BaseModel):
     present: int
     absent: int
     wfh: int
+    client_location: int
     leave: int
     half_day: int
     date: Optional[str] = None
 
 
-ALLOWED_STATUSES = ("Present", "Absent", "WFH", "Leave", "Half Day","Casual/Sick Leave", "Public Holiday", "Weekly Holiday","Earned Leave", "Compensatory Leave", "Optional Holiday")
+ALLOWED_STATUSES = ("Present", "Absent", "WFH", "Client Location", "Leave", "Half Day","Casual/Sick Leave", "Public Holiday", "Weekly Holiday","Earned Leave", "Compensatory Leave", "Optional Holiday")
 
 
 class EmployeeCreate(BaseModel):
@@ -115,6 +117,10 @@ class UploadResult(BaseModel):
     errors: List[UploadRowError] = []
     preview_inserted: List[dict] = []
     preview_updated: List[dict] = []
+    hierarchy_present: bool = False
+    hierarchy_rows: int = 0
+    hierarchy_inserted: int = 0
+    hierarchy_errors: List[UploadRowError] = []
 
 
 class ChartPoint(BaseModel):
@@ -122,6 +128,7 @@ class ChartPoint(BaseModel):
     present: int
     absent: int
     wfh: int
+    client_location: int
     leave: int
     half_day: int
     casual_sick_leave: int

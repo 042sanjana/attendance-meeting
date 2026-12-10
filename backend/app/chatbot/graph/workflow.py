@@ -8,6 +8,7 @@ from app.chatbot.agents.odc_agent import run_odc_agent
 from app.chatbot.agents.hierarchy_agent import run_hierarchy_agent
 from app.chatbot.agents.meeting_agent import run_meeting_agent
 from app.chatbot.agents.rag_agent import run_rag_agent
+from app.chatbot.agents.feedback_agent import run_feedback_agent
 from app.chatbot.graph.state import ChatState
 from app.chatbot.graph.supervisor import supervisor_node
 
@@ -18,6 +19,7 @@ AGENTS = {
     "hierarchy": run_hierarchy_agent,
     "odc": run_odc_agent,
     "meeting": run_meeting_agent,
+    "feedback": run_feedback_agent,
 }
 
 

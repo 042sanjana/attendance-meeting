@@ -45,7 +45,7 @@ export default function EmployeeDetail() {
 
   // Status counts always cover all records (they are the status filter itself).
   const counts = React.useMemo(() => {
-    const base = { Present: 0, Absent: 0, WFH: 0, Leave: 0, 'Half Day': 0 }
+    const base = { Present: 0, Absent: 0, WFH: 0, 'Client Location': 0, Leave: 0, 'Half Day': 0 }
     employee?.attendance?.forEach((r) => { base[r.status] = (base[r.status] || 0) + 1 })
     return base
   }, [employee])

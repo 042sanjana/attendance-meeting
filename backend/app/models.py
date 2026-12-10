@@ -139,3 +139,21 @@ class OutlookConnection(Base):
     expires_at = Column(Integer, nullable=True)
     email = Column(String(255), nullable=True)
     updated_at = Column(DateTime(timezone=True), onupdate=func.now(), server_default=func.now())
+
+
+class EmployeeFeedbackTask(Base):
+    __tablename__ = "employee_feedback_tasks"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    emp_id = Column(String(50), ForeignKey("employees.emp_id", ondelete="CASCADE"), nullable=False, index=True)
+    mentor_name = Column(String(200), nullable=True)
+    month = Column(String(7), nullable=False, index=True)
+    feedback = Column(Text, nullable=True)
+    status = Column(String(20), nullable=False, default="Pending")
+    due_date = Column(Date, nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), onupdate=func.now())
+
+    __table_args__ = (
+        UniqueConstraint("emp_id", "month", name="uq_feedback_employee_month"),
+    )

@@ -50,25 +50,184 @@ def create_tables() -> None:
 
 
 def normalize(value: Any) -> str | None:
-    if pd.isna(value):
+    if value is None:
         return None
+    try:
+        if pd.isna(value):
+            return None
+    except Exception:
+        pass
 
-    value = str(value).strip()
-    if value == "" or value.lower() == "nan":
+    if isinstance(value, float):
+        if value.is_integer():
+            return str(int(value))
+
+    text = str(value).strip()
+    if text == "" or text.lower() in ("nan", "none"):
         return None
+    if text.endswith(".0"):
+        try:
+            number = float(text)
+            if number.is_integer():
+                return str(int(number))
+        except ValueError:
+            pass
+    return text
+
+
+HIERARCHY_COLUMNS = (
+    "EMPLOYEE NUMBER", "EMPLOYEE NAME", "DESIGNATION", "MANAGER ID",
+    "DATE OF JOINING", "EMAIL ADDRESS", "LOCATION", "RESOURCE COUNTRY",
+    "RESOURCE ONSITE OFFSHORE", "ONSITE OFFSHORE NEARSHORE", "CLIENT LOCATION",
+    "EMP_WORK_LOCATION", "FROM_DATE", "GENDER", "PROFILE",
+)
+
+
+def validate_hierarchy_sheet(file_bytes: bytes, expected_ids: set[str] | None = None) -> dict:
+    """Read and validate the named Hierarchy sheet without changing hierarchy.db."""
+    try:
+        excel = pd.ExcelFile(io.BytesIO(file_bytes), engine="openpyxl")
+    except Exception as exc:
+        raise ValueError(f"Could not read Excel file: {exc}") from exc
+
+    if "Hierarchy" not in excel.sheet_names:
+        return {"present": False, "records": [], "row_count": 0, "errors": []}
 
     try:
-        return str(int(float(value)))
+        df = pd.read_excel(excel, sheet_name="Hierarchy", dtype=str)
+    except Exception as exc:
+        raise ValueError(f"Could not read the Hierarchy sheet: {exc}") from exc
+
+    df.columns = [str(column).strip() for column in df.columns]
+    missing = [column for column in HIERARCHY_COLUMNS if column not in df.columns]
+    if missing:
+        raise ValueError("Missing required hierarchy columns: " + ", ".join(missing))
+
+    df = df.dropna(how="all")
+    records = []
+    errors = []
+    ids = set()
+
+    for excel_row, (_, row) in enumerate(df.iterrows(), start=2):
+        record = {column: (None if pd.isna(row[column]) else str(row[column]).strip()) for column in HIERARCHY_COLUMNS}
+        emp_id = normalize(record["EMPLOYEE NUMBER"])
+        name = (record["EMPLOYEE NAME"] or "").strip()
+        manager_id = normalize(record["MANAGER ID"])
+
+        if not emp_id:
+            errors.append({"row": excel_row, "reason": "Missing EMPLOYEE NUMBER", "data": None})
+            continue
+        if emp_id in ids:
+            errors.append({"row": excel_row, "reason": f"Duplicate EMPLOYEE NUMBER: {emp_id}", "data": None})
+            continue
+        if not name:
+            errors.append({"row": excel_row, "reason": f"Missing EMPLOYEE NAME for {emp_id}", "data": None})
+        if emp_id == manager_id:
+            errors.append({"row": excel_row, "reason": f"Employee {emp_id} cannot manage itself", "data": None})
+
+        ids.add(emp_id)
+        record["EMPLOYEE NUMBER"] = emp_id
+        record["MANAGER ID"] = manager_id
+        records.append(record)
+
+    if expected_ids is not None:
+        hierarchy_ids = set(normalize(record["EMPLOYEE NUMBER"]) for record in records)
+        missing_ids = sorted(expected_ids - hierarchy_ids)
+        extra_ids = sorted(hierarchy_ids - expected_ids)
+        if missing_ids:
+            errors.append({"row": 0, "reason": "Hierarchy is missing Attendance IDs: " + ", ".join(missing_ids), "data": None})
+        if extra_ids:
+            errors.append({"row": 0, "reason": "Hierarchy has IDs not found in Attendance: " + ", ".join(extra_ids), "data": None})
+
+    for record in records:
+        emp_id = record["EMPLOYEE NUMBER"]
+        manager_id = record["MANAGER ID"]
+        if manager_id and manager_id not in ids:
+            errors.append({"row": 0, "reason": f"MANAGER ID {manager_id} for employee {emp_id} does not exist", "data": None})
+
+    roots = [record for record in records if not record["MANAGER ID"]]
+    if len(roots) != 1:
+        errors.append({"row": 0, "reason": f"Hierarchy must contain exactly one top-level employee; found {len(roots)}", "data": None})
+
+    visiting = set()
+    visited = set()
+
+    def has_cycle(emp_id: str) -> bool:
+        if emp_id in visiting:
+            return True
+        if emp_id in visited:
+            return False
+        visiting.add(emp_id)
+        record = next((item for item in records if item["EMPLOYEE NUMBER"] == emp_id), None)
+        if record:
+            manager_id = record["MANAGER ID"]
+            if manager_id and has_cycle(manager_id):
+                visiting.remove(emp_id)
+                return True
+        visiting.remove(emp_id)
+        visited.add(emp_id)
+        return False
+
+    cyclic = [record["EMPLOYEE NUMBER"] for record in records if has_cycle(record["EMPLOYEE NUMBER"])]
+    for emp_id in cyclic:
+        errors.append({"row": 0, "reason": f"Cycle detected at employee {emp_id}", "data": None})
+
+    return {"present": True, "records": records, "row_count": len(records), "errors": errors}
+
+
+def replace_hierarchy_records(records: list[dict]) -> int:
+    """Replace hierarchy.db atomically after validation has succeeded."""
+    create_tables()
+    conn = get_connection()
+    try:
+        conn.execute("BEGIN")
+        conn.execute("DELETE FROM employees")
+        for record in records:
+            employee_number = normalize(record.get("EMPLOYEE NUMBER") or record.get("employee_number"))
+            gender = str(record.get("GENDER") or record.get("gender") or "").strip().lower()
+            profile = record.get("PROFILE") or record.get("profile") or (FEMALE_PROFILE if gender == "female" else MALE_PROFILE)
+            conn.execute(
+                """INSERT INTO employees (
+                    employee_number, employee_name, designation, manager_id,
+                    date_of_joining, email_address, location, resource_country,
+                    resource_onsite_offshore, onsite_offshore_nearshore, client_location,
+                    emp_work_location, from_date, gender, profile
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (
+                    employee_number,
+                    record.get("EMPLOYEE NAME") or record.get("employee_name"),
+                    record.get("DESIGNATION") or record.get("designation"),
+                    normalize(record.get("MANAGER ID") or record.get("manager_id")),
+                    record.get("DATE OF JOINING") or record.get("date_of_joining"),
+                    record.get("EMAIL ADDRESS") or record.get("email_address"),
+                    record.get("LOCATION") or record.get("location"),
+                    record.get("RESOURCE COUNTRY") or record.get("resource_country"),
+                    record.get("RESOURCE ONSITE OFFSHORE") or record.get("resource_onsite_offshore"),
+                    record.get("ONSITE OFFSHORE NEARSHORE") or record.get("onsite_offshore_nearshore"),
+                    record.get("CLIENT LOCATION") or record.get("client_location"),
+                    record.get("EMP_WORK_LOCATION") or record.get("emp_work_location"),
+                    record.get("FROM_DATE") or record.get("from_date"),
+                    record.get("GENDER") or record.get("gender"),
+                    profile,
+                ),
+            )
+        conn.commit()
+        return len(records)
     except Exception:
-        return value
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
 
 
-def clear_database() -> None:
+def clear_database() -> int:
     conn = get_connection()
     cursor = conn.cursor()
     cursor.execute("DELETE FROM employees")
+    deleted = cursor.rowcount
     conn.commit()
     conn.close()
+    return deleted
 
 
 def insert_employee(employee: Dict[str, Any]) -> None:
@@ -282,44 +441,20 @@ async def upload_org(file: UploadFile = File(...)):
         raise HTTPException(status_code=400, detail="Uploaded file is empty.")
 
     try:
-        df = pd.read_excel(io.BytesIO(file_content))
+        result = validate_hierarchy_sheet(file_content)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    if not result["present"]:
+        raise HTTPException(status_code=422, detail="Hierarchy sheet named 'Hierarchy' was not found.")
+    if result["errors"]:
+        reasons = "; ".join(error["reason"] for error in result["errors"])
+        raise HTTPException(status_code=422, detail="Hierarchy validation failed: " + reasons)
+
+    try:
+        replace_hierarchy_records(result["records"])
     except Exception as exc:
-        raise HTTPException(status_code=400, detail=f"Could not read Excel file: {exc}") from exc
-
-    df.columns = [str(col).strip() for col in df.columns]
-
-    def norm_header(value: Any) -> str:
-        return ''.join(ch for ch in str(value).lower() if ch.isalnum())
-
-    aliases = {
-        "employee_number": ("employeenumber", "employeeid", "empid", "empno"),
-        "employee_name": ("employeename", "empname", "name"),
-    }
-    mapped = {}
-    for canonical, names in aliases.items():
-        match = next((col for col in df.columns if norm_header(col) in names), None)
-        mapped[canonical] = match
-
-    missing = [key for key, col in mapped.items() if col is None]
-    if missing:
-        raise HTTPException(
-            status_code=400,
-            detail="Missing required hierarchy Excel columns: " + ", ".join(missing)
-            + ". Expected Employee Number and Employee Name.",
-        )
-
-    records = []
-    for _, row in df.iterrows():
-        record = dict(row)
-        record["employee_number"] = row[mapped["employee_number"]]
-        record["employee_name"] = row[mapped["employee_name"]]
-        records.append(record)
-
-    clear_database()
-    for employee in records:
-        row = dict(employee)
-        row["PROFILE"] = FEMALE_PROFILE if str(row.get("GENDER") or row.get("gender") or "").strip().lower() == "female" else MALE_PROFILE
-        insert_employee(row)
+        raise HTTPException(status_code=500, detail=f"Could not replace hierarchy: {exc}") from exc
 
     try:
         from app.chatbot.tools.schema_discovery import invalidate_cache
@@ -327,7 +462,7 @@ async def upload_org(file: UploadFile = File(...)):
     except Exception:
         pass
 
-    return get_hierarchy()
+    return {"hierarchy": get_hierarchy(), "hierarchy_row_count": result["row_count"]}
 
 
 @router.get("/hierarchy")
