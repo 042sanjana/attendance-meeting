@@ -126,6 +126,7 @@ Python syntax validation:
 
 Run in terminal starts the start.bat 
 
+```bat
 cd /d "C:\Users\sanjanavinu.kannan\Downloads\attendance-meeting"
 start.bat
-
+```
