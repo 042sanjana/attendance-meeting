@@ -46,8 +46,8 @@ start.bat
 
 Services:
 
-- Main backend/API: http://127.0.0.1:8000
-- API documentation: http://127.0.0.1:8000/docs
+- Main backend/API: http://127.0.0.1:8002
+- API documentation: http://127.0.0.1:8002/docs
 - Meeting backend: http://127.0.0.1:8001
 - Frontend: http://localhost:5173
 
@@ -59,7 +59,7 @@ Outlook integration is optional. Add these values to `.env`:
 MICROSOFT_CLIENT_ID=
 MICROSOFT_CLIENT_SECRET=
 MICROSOFT_TENANT_ID=common
-MICROSOFT_REDIRECT_URI=http://localhost:8000/api/outlook/callback
+MICROSOFT_REDIRECT_URI=http://localhost:8002/api/outlook/callback
 FRONTEND_URL=http://localhost:5173
 ```
 
@@ -89,17 +89,15 @@ cd backend
 python -m venv venv
 .\venv\Scripts\activate
 pip install -r requirements.txt
-python -m uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
-
-
-..\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
-python -m uvicorn app.main:app --host 0.0.0.0 --port 8001 --reload
+python -m uvicorn app.main:app --host 127.0.0.1 --port 8002 --reload
 ```
 
 Meeting backend:
 
-
-
+```bat
+cd backend\meeting-backend
+..\..\.venv\Scripts\python.exe -m uvicorn main:app --host 127.0.0.1 --port 8001 --reload
+```
 
 Frontend:
 
@@ -123,3 +121,11 @@ Python syntax validation:
 ```bat
 .venv\Scripts\python.exe -m compileall backend/app backend/meeting-backend
 ```
+
+
+
+Run in terminal starts the start.bat 
+
+cd /d "C:\Users\sanjanavinu.kannan\Downloads\attendance-meeting"
+start.bat
+
