@@ -2,6 +2,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 import sqlite3
 from pathlib import Path
+import re
 import bcrypt
 
 from security import create_access_token
@@ -33,6 +34,16 @@ class LoginRequest(BaseModel):
 MEETING_DB = Path(__file__).resolve().parents[1] / "meeting.db"
 
 
+def normalize_mphasis_email(email: str) -> str:
+    normalized_email = email.strip().lower()
+    if not re.fullmatch(r"[^\s@]+@mphasis\.com", normalized_email):
+        raise HTTPException(
+            status_code=400,
+            detail="Use a valid @mphasis.com email address"
+        )
+    return normalized_email
+
+
 # ==========================
 # Register
 # ==========================
@@ -40,7 +51,7 @@ MEETING_DB = Path(__file__).resolve().parents[1] / "meeting.db"
 @router.post("/register")
 def register_user(data: RegisterRequest):
 
-    normalized_email = data.email.strip().lower()
+    normalized_email = normalize_mphasis_email(data.email)
 
     conn = sqlite3.connect(str(MEETING_DB))
     cursor = conn.cursor()
@@ -105,7 +116,7 @@ def register_user(data: RegisterRequest):
 @router.post("/login")
 def login_user(data: LoginRequest):
 
-    normalized_email = data.email.strip().lower()
+    normalized_email = normalize_mphasis_email(data.email)
 
     conn = sqlite3.connect(str(MEETING_DB))
     cursor = conn.cursor()

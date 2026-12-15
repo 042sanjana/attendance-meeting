@@ -21,14 +21,10 @@ export default function MeetingRegisterPage({ onAuthSuccess }) {
       return
     }
 
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
-    if (!emailRegex.test(email)) {
-      setError('Enter valid email')
-      return
-    }
-
-    if (!email.toLowerCase().endsWith('@mphasis.com')) {
-      setError('Use corporate email (@mph.com)')
+    const normalizedEmail = email.trim().toLowerCase()
+    const emailRegex = /^[^\s@]+@mphasis\.com$/
+    if (!emailRegex.test(normalizedEmail)) {
+      setError('Enter a valid @mphasis.com email address')
       return
     }
 
@@ -52,7 +48,7 @@ export default function MeetingRegisterPage({ onAuthSuccess }) {
       const response = await fetch(`${MEETING_API_BASE}/auth/register`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: name.trim(), email: email.trim().toLowerCase(), password }),
+        body: JSON.stringify({ name: name.trim(), email: normalizedEmail, password }),
       })
 
       const data = await response.json()
@@ -93,7 +89,7 @@ export default function MeetingRegisterPage({ onAuthSuccess }) {
 
           <label className="form-field">
             <span>Corporate Email</span>
-            <input className="form-input" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Corporate Email" />
+            <input className="form-input" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@mphasis.com" />
           </label>
 
           <label className="form-field">

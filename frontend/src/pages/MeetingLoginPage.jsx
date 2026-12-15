@@ -14,11 +14,17 @@ export default function MeetingLoginPage({ onAuthSuccess }) {
       return
     }
 
+    const normalizedEmail = email.trim().toLowerCase()
+    if (!/^[^\s@]+@mphasis\.com$/.test(normalizedEmail)) {
+      setError('Enter a valid @mphasis.com email address')
+      return
+    }
+
     try {
       const response = await fetch(`${MEETING_API_BASE}/auth/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: email.trim(), password }),
+        body: JSON.stringify({ email: normalizedEmail, password }),
       })
 
       const data = await response.json()
@@ -50,7 +56,7 @@ export default function MeetingLoginPage({ onAuthSuccess }) {
         <div className="meeting-form-grid">
           <label className="form-field">
             <span>Email</span>
-            <input className="form-input" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Corporate Email" />
+            <input className="form-input" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@mphasis.com" />
           </label>
 
           <label className="form-field">
