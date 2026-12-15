@@ -351,6 +351,18 @@ def run_module_agent(module: str, question: str, employee_ids=None, employee_nam
             log.warning("odc overview failed, trying the planner: %s", exc)
 
     if module == "attendance" and not employee_ids:
+        if ATTENDANCE_ALL_EMPLOYEES_RE.search(question):
+            try:
+                result.update(
+                    data=execute_select("attendance", ATTENDANCE_ALL_EMPLOYEES_SQL),
+                    sql="all employees attendance summary",
+                )
+                return result
+            except DatabaseUnavailable:
+                result["error"] = "database_unavailable"
+                return result
+            except (SQLExecutionError, UnsafeSQL) as exc:
+                log.warning("all employees attendance summary failed: %s", exc)
         status_match = ATTENDANCE_STATUS_RE.search(question)
         if status_match:
             status_token = status_match.group(0).lower()
@@ -417,6 +429,41 @@ WHERE date(a."date") = (SELECT MAX(date(a2."date")) FROM attendance a2)
 GROUP BY a.status
 ORDER BY employees DESC, a.status"""
 
+ATTENDANCE_ALL_EMPLOYEES_SQL = """
+WITH by_status AS (
+    SELECT emp_id, status, COUNT(*) AS status_days
+    FROM attendance
+    GROUP BY emp_id, status
+), status_summary AS (
+    SELECT emp_id,
+                 SUM(status_days) AS total_days,
+                 GROUP_CONCAT(status || ': ' || status_days, '; ') AS status_breakdown
+    FROM by_status
+    GROUP BY emp_id
+), date_summary AS (
+    SELECT a.emp_id,
+                 MIN(date(a."date")) AS first_date,
+                 MAX(date(a."date")) AS last_date,
+                 (SELECT latest.status
+                    FROM attendance latest
+                    WHERE latest.emp_id = a.emp_id
+                    ORDER BY date(latest."date") DESC, latest.id DESC
+                    LIMIT 1) AS latest_status
+    FROM attendance a
+    GROUP BY a.emp_id
+)
+SELECT e.emp_id,
+             e.name,
+             COALESCE(s.total_days, 0) AS total_days,
+             COALESCE(s.status_breakdown, 'No attendance records') AS status_breakdown,
+             d.first_date,
+             d.last_date,
+             d.latest_status
+FROM employees e
+LEFT JOIN status_summary s ON s.emp_id = e.emp_id
+LEFT JOIN date_summary d ON d.emp_id = e.emp_id
+ORDER BY e.name, e.emp_id"""
+
 ATTENDANCE_STATUS_SQL = """
 SELECT e.emp_id, e.name, a.status
 FROM attendance a
@@ -427,4 +474,9 @@ ORDER BY e.name
 LIMIT 100"""
 
 ATTENDANCE_OVERVIEW_RE = re.compile(r"\b(latest|today|attendance summary|summary|overview|status breakdown)\b", re.I)
+ATTENDANCE_ALL_EMPLOYEES_RE = re.compile(
+    r"\b(?:all|each|every|per)\s+(?:the\s+)?(?:employees?|staff|people|everyone)\b"
+    r"|\b(?:employee|staff)\s*[- ]wise\b",
+    re.I,
+)
 ATTENDANCE_STATUS_RE = re.compile(r"\b(absent|present|wfh|work from home)\b", re.I)

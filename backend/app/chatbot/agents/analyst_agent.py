@@ -348,7 +348,16 @@ def build_final(state) -> dict:
         state["question"], re.I,
     )
 
-    attendance_status_question = bool(re.search(r"\b(who is|show|list).*\b(absent|present|wfh|work from home)\b", state.get("question", ""), re.I))
+    attendance_status_question = bool(re.search(
+        r"\b(who is|show|list|name|names|give|which).*\b(absent|present|wfh|work from home)\b"
+        r"|\b(absent|present|wfh|work from home)\b.*\b(names?|employees?|staff|people)\b",
+        state.get("question", ""), re.I,
+    ))
+    attendance_all_employees_question = bool(re.search(
+        r"\b(?:all|each|every|per)\s+(?:the\s+)?(?:employees?|staff|people|everyone)\b"
+        r"|\b(?:employee|staff)\s*[- ]wise\b",
+        state.get("question", ""), re.I,
+    ))
     attendance_overview_question = bool(re.search(r"\b(latest|today).*attendance|attendance.*(summary|overview|status breakdown)", state.get("question", ""), re.I))
 
     feedback_summary = any(s["module"] == "feedback" for s in summaries)
@@ -358,6 +367,25 @@ def build_final(state) -> dict:
         answer = "I could not retrieve relevant records from the connected modules."
     elif name_id_question:
         answer = name_lookup_answer(summaries, employee_names, problems)
+    elif attendance_status_question:
+        status_summary = next((s for s in summaries if s["module"] == "attendance" and not s["error"]), None)
+        if status_summary:
+            recs = [dict(zip(status_summary["columns"], row)) for row in status_summary["rows"]]
+            status_match = re.search(r"\b(absent|present|wfh|work from home)\b", state["question"], re.I)
+            status = recs[0].get("status") if recs else (
+                "WFH" if status_match and status_match.group(0).lower() in ("wfh", "work from home")
+                else status_match.group(0).title() if status_match
+                else "matching status"
+            )
+            latest_match = re.search(r"latest date with records:\s*(\d{4}-\d{2}-\d{2})", date_context, re.I)
+            latest_date = f" ({latest_match.group(1)})" if latest_match else ""
+            if recs:
+                names = "\n".join(f"- **{r.get('name') or 'Name unavailable'}** — Employee ID **{r.get('emp_id')}**" for r in recs)
+                answer = f"The following employees are **{status}** on the latest attendance date{latest_date}:\n\n{names}"
+            else:
+                answer = f"No employees were **{status}** on the latest attendance date{latest_date}."
+        else:
+            answer = no_records_answer(problems, date_context)
     elif not has_rows and not state.get("employee_ids"):
         answer = no_records_answer(problems, date_context)
     elif state.get("employee_ids") and all(
@@ -366,16 +394,30 @@ def build_final(state) -> dict:
         answer = lookup_answer(summaries, state["employee_ids"], problems)
     elif not has_rows:
         answer = no_records_answer(problems, date_context)
-    elif attendance_status_question:
-        status_summary = next((s for s in summaries if s["module"] == "attendance" and not s["error"]), None)
-        if status_summary:
-            recs = [dict(zip(status_summary["columns"], row)) for row in status_summary["rows"]]
-            status = recs[0].get("status") if recs else "matching status"
-            if recs:
-                names = "\n".join(f"- **{r.get('name') or 'Name unavailable'}** — Employee ID **{r.get('emp_id')}**" for r in recs)
-                answer = f"The following employees are **{status}** on the latest attendance date:\n\n{names}"
+    elif attendance_all_employees_question:
+        attendance_summary = next((s for s in summaries if s["module"] == "attendance" and not s["error"]), None)
+        if attendance_summary:
+            records = [dict(zip(attendance_summary["columns"], row)) for row in attendance_summary["rows"]]
+            if records:
+                lines = [f"Attendance history summary across recorded dates for {len(records)} employee(s):"]
+                for record in records:
+                    name = record.get("name") or "Name unavailable"
+                    emp_id = record.get("emp_id") or "ID unavailable"
+                    total_days = record.get("total_days", 0)
+                    breakdown = record.get("status_breakdown") or "No attendance records"
+                    first_date = record.get("first_date")
+                    last_date = record.get("last_date")
+                    period = f" ({first_date} to {last_date})" if first_date and last_date else ""
+                    latest_status = record.get("latest_status")
+                    latest = f"Latest: {latest_status} on {last_date}; " if latest_status and last_date else ""
+                    lines.append(
+                        f"- **{name}** (ID **{emp_id}**): {latest}{total_days} attendance day(s){period}; {breakdown}."
+                    )
+                if attendance_summary["truncated"]:
+                    lines.append("More employees are available in the table below.")
+                answer = "\n".join(lines)
             else:
-                answer = f"No employees were found as **{status if isinstance(status, str) else 'matching status'}** on the latest attendance date."
+                answer = "No attendance records were found for any employees."
         else:
             answer = no_records_answer(problems, date_context)
     elif attendance_overview_question:
