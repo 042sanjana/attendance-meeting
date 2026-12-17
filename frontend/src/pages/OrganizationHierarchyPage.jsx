@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import axios from 'axios'
+import { Search, UserPlus, Pencil, Trash2 } from 'lucide-react'
 
 const API_BASE = '/api/org'
 const NODE_WIDTH = 220
@@ -514,31 +515,37 @@ function OrganizationHierarchyPage() {
 
           <div className="org-details-panel">
             <div className="org-details-toolbar">
-              <input
-                type="text"
-                value={employeeSearch}
-                onChange={(e) => setEmployeeSearch(e.target.value)}
-                placeholder="Search employee"
-                className="org-search-input"
-              />
+              <label className="org-search-field">
+                <Search size={17} aria-hidden="true" />
+                <input
+                  type="text"
+                  value={employeeSearch}
+                  onChange={(e) => setEmployeeSearch(e.target.value)}
+                  placeholder="Search by name, ID, role, or location"
+                  className="org-search-input"
+                  aria-label="Search employees"
+                />
+              </label>
 
               <div className="org-detail-actions">
-                <button type="button" className="primary-btn" onClick={openCreateEmployeeForm}>Add Employee</button>
-                <button
-                  type="button"
-                  className="secondary-btn"
-                  onClick={openEditEmployeeForm}
-                  disabled={!selectedEmployee}
-                >
-                  Edit Employee
+                <button type="button" className="primary-btn org-action-add" onClick={openCreateEmployeeForm}>
+                  <UserPlus size={16} /> <span>Add Employee</span>
                 </button>
                 <button
                   type="button"
-                  className="secondary-btn org-danger-btn"
+                  className="secondary-btn org-action-edit"
+                  onClick={openEditEmployeeForm}
+                  disabled={!selectedEmployee}
+                >
+                  <Pencil size={15} /> <span>Edit</span>
+                </button>
+                <button
+                  type="button"
+                  className="secondary-btn org-danger-btn org-action-delete"
                   onClick={deleteSelectedEmployee}
                   disabled={!selectedEmployee || deletingEmployee}
                 >
-                  {deletingEmployee ? 'Deleting...' : 'Delete Employee'}
+                  <Trash2 size={15} /> <span>{deletingEmployee ? 'Deleting...' : 'Delete'}</span>
                 </button>
               </div>
             </div>

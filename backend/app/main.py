@@ -23,6 +23,7 @@ from fastapi import (
     Depends,
     HTTPException,
     Query,
+    Form,
 )
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session
@@ -122,9 +123,14 @@ def health_check():
 @app.post("/api/upload", response_model=schemas.UploadResult)
 async def upload_attendance_file(
     file: UploadFile = File(...),
+    selection: str = Form("both"),
     db: Session = Depends(get_db),
 ):
     from . import organization_hierarchy as hierarchy_module
+
+    selection = selection.strip().lower()
+    if selection not in {"attendance", "hierarchy", "both"}:
+        raise HTTPException(status_code=400, detail="Selection must be attendance, hierarchy, or both.")
 
     filename = file.filename or ""
 
@@ -153,22 +159,31 @@ async def upload_attendance_file(
 
     try:
         hierarchy_result = {"present": False, "records": [], "row_count": 0, "errors": []}
+        log = None
 
-        attendance_ids = _extract_attendance_ids(file_bytes)
-        hierarchy_result = hierarchy_module.validate_hierarchy_sheet(file_bytes, expected_ids=attendance_ids or None)
-        if hierarchy_result["errors"]:
-            reasons = "; ".join(error["reason"] for error in hierarchy_result["errors"])
-            raise HTTPException(
-                status_code=422,
-                detail="Hierarchy validation failed; attendance and hierarchy were not changed. " + reasons,
+        if selection in {"hierarchy", "both"}:
+            attendance_ids = _extract_attendance_ids(file_bytes) if selection == "both" else set()
+            hierarchy_result = hierarchy_module.validate_hierarchy_sheet(
+                file_bytes,
+                expected_ids=attendance_ids or None,
             )
+            if not hierarchy_result["present"]:
+                raise HTTPException(
+                    status_code=422,
+                    detail="The selected upload requires a sheet named 'Hierarchy'.",
+                )
+            if hierarchy_result["errors"]:
+                reasons = "; ".join(error["reason"] for error in hierarchy_result["errors"])
+                raise HTTPException(
+                    status_code=422,
+                    detail="Hierarchy validation failed; no data was changed. " + reasons,
+                )
 
-        log = process_excel_file(db, filename, file_bytes)
+        if selection in {"attendance", "both"}:
+            log = process_excel_file(db, filename, file_bytes)
 
-        if hierarchy_result["present"]:
+        if selection in {"hierarchy", "both"}:
             hierarchy_module.replace_hierarchy_records(hierarchy_result["records"])
-        else:
-            hierarchy_module.clear_database()
 
         try:
             from app.chatbot.tools.schema_discovery import invalidate_cache
@@ -187,18 +202,18 @@ async def upload_attendance_file(
         raise HTTPException(status_code=500, detail=f"Failed to process file: {exc}")
 
     return schemas.UploadResult(
-        filename=log.filename,
-        total_rows=log.total_rows,
-        new_employees=log.new_employees,
-        inserted_attendance=log.inserted_attendance,
-        updated_attendance=log.updated_attendance,
-        error_rows=log.error_rows,
+        filename=log.filename if log else filename,
+        total_rows=log.total_rows if log else 0,
+        new_employees=log.new_employees if log else 0,
+        inserted_attendance=log.inserted_attendance if log else 0,
+        updated_attendance=log.updated_attendance if log else 0,
+        error_rows=log.error_rows if log else 0,
         errors=[
             schemas.UploadRowError(**e)
-            for e in log.errors_list
+            for e in (log.errors_list if log else [])
         ],
-        preview_inserted=log.preview_inserted,
-        preview_updated=log.preview_updated,
+        preview_inserted=log.preview_inserted if log else [],
+        preview_updated=log.preview_updated if log else [],
         hierarchy_present=hierarchy_result["present"],
         hierarchy_rows=hierarchy_result["row_count"] if hierarchy_result["present"] else 0,
         hierarchy_inserted=hierarchy_result["row_count"] if hierarchy_result["present"] else 0,

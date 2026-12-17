@@ -81,6 +81,20 @@ def normalize(value: Any) -> str | None:
     return text
 
 
+def profile_for_gender(gender: Any, profile: Any = None) -> str | None:
+    """Use a supplied profile URL or the default avatar matching the gender."""
+    custom_profile = normalize(profile)
+    if custom_profile:
+        return custom_profile
+
+    normalized_gender = str(gender or "").strip().casefold()
+    if normalized_gender == "female":
+        return FEMALE_PROFILE
+    if normalized_gender == "male":
+        return MALE_PROFILE
+    return None
+
+
 HIERARCHY_COLUMNS = (
     "EMPLOYEE NUMBER", "EMPLOYEE NAME", "DESIGNATION", "DEPARTMENT", "MANAGER ID",
     "DATE OF JOINING", "EMAIL ADDRESS", "LOCATION", "RESOURCE COUNTRY",
@@ -90,7 +104,7 @@ HIERARCHY_COLUMNS = (
 
 HIERARCHY_REQUIRED_COLUMNS = tuple(
     column for column in HIERARCHY_COLUMNS
-    if column != "DEPARTMENT"
+    if column not in ("DEPARTMENT", "PROFILE")
 )
 
 
@@ -199,8 +213,11 @@ def replace_hierarchy_records(records: list[dict]) -> int:
         conn.execute("DELETE FROM employees")
         for record in records:
             employee_number = normalize(record.get("EMPLOYEE NUMBER") or record.get("employee_number"))
-            gender = str(record.get("GENDER") or record.get("gender") or "").strip().lower()
-            profile = record.get("PROFILE") or record.get("profile") or (FEMALE_PROFILE if gender == "female" else MALE_PROFILE)
+            gender = record.get("GENDER") or record.get("gender")
+            profile = profile_for_gender(
+                gender,
+                record.get("PROFILE") or record.get("profile"),
+            )
             conn.execute(
                 """INSERT INTO employees (
                     employee_number, employee_name, designation, department, manager_id,
@@ -249,8 +266,11 @@ def clear_database() -> int:
 def insert_employee(employee: Dict[str, Any]) -> None:
     employee_number = normalize(employee.get("employee_number") or employee.get("EMPLOYEE NUMBER"))
     manager_id = normalize(employee.get("manager_id") or employee.get("MANAGER ID"))
-    gender = str(employee.get("gender") or employee.get("GENDER") or "").strip().lower()
-    profile = FEMALE_PROFILE if gender == "female" else MALE_PROFILE
+    gender = employee.get("gender") or employee.get("GENDER")
+    profile = profile_for_gender(
+        gender,
+        employee.get("profile") or employee.get("PROFILE"),
+    )
 
     conn = get_connection()
     cursor = conn.cursor()
@@ -292,7 +312,7 @@ def insert_employee(employee: Dict[str, Any]) -> None:
             employee.get("emp_work_location") or employee.get("EMP_WORK_LOCATION"),
             employee.get("from_date") or employee.get("FROM_DATE"),
             employee.get("gender") or employee.get("GENDER"),
-            employee.get("profile") or employee.get("PROFILE") or profile,
+            profile,
         ),
     )
     conn.commit()
@@ -314,8 +334,11 @@ def build_hierarchy(data: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         employee = dict(row)
         emp_id = normalize(employee.get("employee_number") or employee.get("EMPLOYEE NUMBER"))
         manager_id = normalize(employee.get("manager_id") or employee.get("MANAGER ID"))
-        gender = str(employee.get("gender") or employee.get("GENDER") or "").lower()
-        profile = FEMALE_PROFILE if gender == "female" else MALE_PROFILE
+        gender = employee.get("gender") or employee.get("GENDER")
+        profile = profile_for_gender(
+            gender,
+            employee.get("profile") or employee.get("PROFILE"),
+        )
 
         frontend_employee = {
             "EMPLOYEE NUMBER": emp_id,
@@ -333,7 +356,7 @@ def build_hierarchy(data: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
             "EMP_WORK_LOCATION": employee.get("emp_work_location") or employee.get("EMP_WORK_LOCATION"),
             "FROM_DATE": employee.get("from_date") or employee.get("FROM_DATE"),
             "GENDER": employee.get("gender") or employee.get("GENDER"),
-            "PROFILE": employee.get("profile") or employee.get("PROFILE") or profile,
+            "PROFILE": profile,
         }
 
         nodes[emp_id] = {
@@ -434,7 +457,10 @@ def update_employee(employee_number: str, employee: Dict[str, Any]) -> List[Dict
             employee.get("EMP_WORK_LOCATION") or employee.get("emp_work_location"),
             employee.get("FROM_DATE") or employee.get("from_date"),
             employee.get("GENDER") or employee.get("gender"),
-            employee.get("PROFILE") or employee.get("profile") or (FEMALE_PROFILE if str(employee.get("GENDER") or employee.get("gender") or "").lower() == "female" else MALE_PROFILE),
+            profile_for_gender(
+                employee.get("GENDER") or employee.get("gender"),
+                employee.get("PROFILE") or employee.get("profile"),
+            ),
             employee_number,
         ),
     )

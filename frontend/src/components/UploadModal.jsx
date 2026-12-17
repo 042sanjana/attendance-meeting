@@ -4,6 +4,7 @@ import { uploadFile } from '../api.js'
 
 export default function UploadModal({ onClose, onSuccess }) {
   const [file, setFile] = useState(null)
+  const [selection, setSelection] = useState('both')
   const [dragActive, setDragActive] = useState(false)
   const [status, setStatus] = useState('idle') // idle | uploading | success | error
   const [progress, setProgress] = useState(0)
@@ -38,9 +39,11 @@ export default function UploadModal({ onClose, onSuccess }) {
     try {
       const res = await uploadFile(file, (evt) => {
         if (evt.total) setProgress(Math.round((evt.loaded / evt.total) * 100))
-      })
+      }, selection)
       setResult(res.data)
-      window.dispatchEvent(new Event('hierarchyChanged'))
+      if (selection !== 'attendance') {
+        window.dispatchEvent(new Event('hierarchyChanged'))
+      }
       setStatus('success')
       onSuccess?.()
     } catch (err) {
@@ -65,7 +68,7 @@ export default function UploadModal({ onClose, onSuccess }) {
     <div className="modal-overlay" onClick={onClose}>
       <div className="modal-panel" onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
-          <h2>Upload Attendance Excel</h2>
+          <h2>Upload Excel Data</h2>
           <button className="icon-btn" onClick={onClose}><X size={18} /></button>
         </div>
 
@@ -73,10 +76,34 @@ export default function UploadModal({ onClose, onSuccess }) {
           {status !== 'success' && (
             <>
               <p className="modal-hint">
-                Upload an attendance Excel file or a combined workbook with <strong>Attendance</strong>
-                and <strong>Hierarchy</strong> sheets. Combined files update both dashboards; attendance-only
-                files leave the organization hierarchy unchanged.
+                Choose which sheet data to import. Selecting one sheet leaves the other dataset unchanged.
               </p>
+
+              <fieldset className="upload-selection" disabled={status === 'uploading'}>
+                <legend>Data to upload</legend>
+                {[
+                  { value: 'attendance', label: 'Attendance', description: 'Attendance records only' },
+                  { value: 'hierarchy', label: 'Hierarchy', description: 'Organization structure only' },
+                  { value: 'both', label: 'Both', description: 'Attendance and hierarchy' },
+                ].map((option) => (
+                  <label
+                    className={`upload-selection-option ${selection === option.value ? 'selected' : ''}`}
+                    key={option.value}
+                  >
+                    <input
+                      type="radio"
+                      name="upload-selection"
+                      value={option.value}
+                      checked={selection === option.value}
+                      onChange={() => setSelection(option.value)}
+                    />
+                    <span className="upload-selection-copy">
+                      <strong>{option.label}</strong>
+                      <small>{option.description}</small>
+                    </span>
+                  </label>
+                ))}
+              </fieldset>
 
               <div
                 className={`dropzone ${dragActive ? 'drag-active' : ''} ${file ? 'has-file' : ''}`}
@@ -145,6 +172,7 @@ export default function UploadModal({ onClose, onSuccess }) {
               </div>
 
               <div className="result-stats">
+                {selection !== 'hierarchy' && <>
                 <div className="result-stat">
                   <span className="result-stat-value">{result.total_rows}</span>
                   <span className="result-stat-label">Total Rows</span>
@@ -165,7 +193,8 @@ export default function UploadModal({ onClose, onSuccess }) {
                   <span className="result-stat-value">{result.error_rows}</span>
                   <span className="result-stat-label">Errors</span>
                 </div>
-                {result.hierarchy_present && (
+                </>}
+                {selection !== 'attendance' && result.hierarchy_present && (
                   <>
                     <div className="result-stat">
                       <span className="result-stat-value">{result.hierarchy_rows}</span>
@@ -179,7 +208,7 @@ export default function UploadModal({ onClose, onSuccess }) {
                 )}
               </div>
 
-              {result.error_rows > 0 && (
+              {selection !== 'hierarchy' && result.error_rows > 0 && (
                 <div className="preview-section">
                   <h4>Row Errors</h4>
                   <div className="preview-scroll">
@@ -195,7 +224,7 @@ export default function UploadModal({ onClose, onSuccess }) {
                 </div>
               )}
 
-              {result.hierarchy_errors?.length > 0 && (
+              {selection !== 'attendance' && result.hierarchy_errors?.length > 0 && (
                 <div className="preview-section">
                   <h4>Hierarchy Row Errors</h4>
                   <div className="preview-scroll">
@@ -211,7 +240,7 @@ export default function UploadModal({ onClose, onSuccess }) {
                 </div>
               )}
 
-              {result.preview_inserted?.length > 0 && (
+              {selection !== 'hierarchy' && result.preview_inserted?.length > 0 && (
                 <div className="preview-section">
                   <h4>Newly Inserted (preview)</h4>
                   <div className="preview-scroll">
@@ -227,7 +256,7 @@ export default function UploadModal({ onClose, onSuccess }) {
                 </div>
               )}
 
-              {result.preview_updated?.length > 0 && (
+              {selection !== 'hierarchy' && result.preview_updated?.length > 0 && (
                 <div className="preview-section">
                   <h4>Updated Records (preview)</h4>
                   <div className="preview-scroll">

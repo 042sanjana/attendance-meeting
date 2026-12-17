@@ -77,9 +77,10 @@ export const deleteAttendance = (recordId) => {
 // Excel Upload
 // ============================================================
 
-export const uploadFile = (file, onUploadProgress) => {
+export const uploadFile = (file, onUploadProgress, selection = 'both') => {
   const formData = new FormData()
   formData.append('file', file)
+  formData.append('selection', selection)
 
   return api.post('/upload', formData, {
     headers: { 'Content-Type': 'multipart/form-data' },
